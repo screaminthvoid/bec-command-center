@@ -3,34 +3,62 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Command Center — Medical, Work & Personal</title>
+  <title>Celestial Command — Whimsigoth Dashboard</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <script>
     tailwind.config = {
       darkMode: 'class',
       theme: {
         extend: {
+          fontFamily: {
+            display: ['Cinzel', 'Georgia', 'serif'],
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+          },
           colors: {
-            slatebg: '#0f172a',
-            cardbg: '#1e293b',
-            softborder: '#334155',
+            voidbg: '#0c0915',
+            velvet: '#171126',
+            velvetlift: '#221938',
+            moonborder: '#3b2d5e',
+            celestialgold: '#e6c677',
+            amethyst: '#a78bfa',
+            moonsilver: '#cbd5e1',
           }
         }
       }
     }
   </script>
+  <style>
+    body {
+      background-color: #0c0915;
+      background-image:
+        radial-gradient(circle at 15% 10%, rgba(139, 92, 246, 0.14), transparent 36%),
+        radial-gradient(circle at 85% 18%, rgba(230, 198, 119, 0.08), transparent 32%),
+        radial-gradient(circle at 50% 95%, rgba(76, 29, 149, 0.16), transparent 45%);
+      color: #ede9fe;
+    }
+  </style>
 </head>
-<body class="bg-slatebg text-slate-100 min-h-screen antialiased selection:bg-teal-500/30 selection:text-teal-200">
+<body class="min-h-screen antialiased selection:bg-amber-400/25 selection:text-amber-200">
   <div id="root"></div>
 
   <script type="text/babel">
     const { useState, useEffect, useMemo } = React;
 
-    const STORAGE_KEY = 'neuro_command_center_v2';
+    const STORAGE_KEY = 'whimsigoth_command_v1';
     const TODAY_STR = '2026-12-13';
+
+    const DEFAULT_AREAS = [
+      { id: 'health', label: 'Health' },
+      { id: 'career', label: 'Career' },
+      { id: 'education', label: 'Education' },
+      { id: 'personal', label: 'Personal' },
+    ];
 
     function timeToMinutes(t) {
       if (!t || !t.includes(':')) return null;
@@ -39,9 +67,16 @@
       return h * 60 + m;
     }
 
+    function minutesToTime(mins) {
+      const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(mins)));
+      const h = Math.floor(clamped / 60);
+      const m = clamped % 60;
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+
     function formatTime12(t) {
       const mins = timeToMinutes(t);
-      if (mins === null) return t || '';
+      if (mins === null) return '';
       const h24 = Math.floor(mins / 60);
       const m = mins % 60;
       const ampm = h24 >= 12 ? 'PM' : 'AM';
@@ -49,7 +84,14 @@
       return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
     }
 
-    function calcOverlapHours(startA, endA, startB, endB) {
+    function blockDurationHours(startTime, endTime) {
+      const s = timeToMinutes(startTime);
+      const e = timeToMinutes(endTime);
+      if (s === null || e === null || e <= s) return 0;
+      return (e - s) / 60;
+    }
+
+    function overlapHours(startA, endA, startB, endB) {
       const sA = timeToMinutes(startA);
       const eA = timeToMinutes(endA);
       const sB = timeToMinutes(startB);
@@ -60,124 +102,137 @@
       return end > start ? (end - start) / 60 : 0;
     }
 
-    function addMinutesToTime(t, deltaMins) {
-      const mins = timeToMinutes(t);
-      if (mins === null) return t;
-      const clamped = Math.max(0, Math.min(23 * 60 + 59, mins + deltaMins));
-      const h = Math.floor(clamped / 60);
-      const m = clamped % 60;
-      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    function parseDateLocal(str) {
+      return new Date(str + 'T12:00:00');
     }
 
-    function getWeekDates(anchorDateStr) {
-      const base = new Date(anchorDateStr + 'T12:00:00');
-      const dayOfWeek = base.getDay(); // 0 = Sun
-      const sunday = new Date(base);
-      sunday.setDate(base.getDate() - dayOfWeek);
+    function toDateStr(dateObj) {
+      const y = dateObj.getFullYear();
+      const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+      const d = String(dateObj.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function getWeekDates(anchorStr) {
+      const base = parseDateLocal(anchorStr);
+      const sun = new Date(base);
+      sun.setDate(base.getDate() - base.getDay());
       return Array.from({ length: 7 }, (_, i) => {
-        const d = new Date(sunday);
-        d.setDate(sunday.getDate() + i);
-        return d.toISOString().slice(0, 10);
+        const d = new Date(sun);
+        d.setDate(sun.getDate() + i);
+        return toDateStr(d);
       });
     }
 
-    function getMonthCells(anchorDateStr) {
-      const base = new Date(anchorDateStr + 'T12:00:00');
+    function getMonthCells(anchorStr) {
+      const base = parseDateLocal(anchorStr);
       const year = base.getFullYear();
       const month = base.getMonth();
-      const firstDay = new Date(year, month, 1);
-      const startOffset = firstDay.getDay();
+      const startOffset = new Date(year, month, 1).getDay();
       const daysInMonth = new Date(year, month + 1, 0).getDate();
-
       const cells = [];
-      for (let i = 0; i < startOffset; i++) {
-        cells.push(null);
-      }
+      for (let i = 0; i < startOffset; i++) cells.push(null);
       for (let day = 1; day <= daysInMonth; day++) {
-        const d = new Date(year, month, day);
-        cells.push(d.toISOString().slice(0, 10));
+        cells.push(toDateStr(new Date(year, month, day)));
       }
       return { year, month, cells };
     }
 
+    function getBiweeklyPeriod(dateStr, anchorStartStr) {
+      const d = parseDateLocal(dateStr);
+      const anchor = parseDateLocal(anchorStartStr);
+      const diffDays = Math.floor((d - anchor) / (1000 * 60 * 60 * 24));
+      const cycleIndex = Math.floor(diffDays / 14);
+      const start = new Date(anchor);
+      start.setDate(anchor.getDate() + cycleIndex * 14);
+      const end = new Date(start);
+      end.setDate(start.getDate() + 13);
+      return {
+        startStr: toDateStr(start),
+        endStr: toDateStr(end),
+        label: `${toDateStr(start)} → ${toDateStr(end)}`,
+      };
+    }
+
     const DEFAULT_STATE = {
-      areaFilter: 'all', // 'all' | 'medical' | 'work' | 'personal'
+      areas: DEFAULT_AREAS,
+      activeArea: 'all', // 'all' | area.id
       viewMode: 'week', // 'today' | 'week' | 'month' | 'priority'
-      energy: 'Steady', // 'Low / Foggy' | 'Steady' | 'High Focus' | 'Overstimulated'
-      weeklyTargetHours: 20,
-      scratchpad: '',
+      payConfig: {
+        hourlyRate: 22,
+        biweeklyAnchorStart: '2026-12-07', // 14-day period start; easily updated when job changes
+      },
+      // Non-health or early clock-out missed work entries: { id, date, hours, reason }
+      makeupEvents: [
+        { id: 1, date: '2026-12-11', hours: 1.0, reason: 'Clocked out early' },
+      ],
       blocks: [
         {
-          id: 101,
-          area: 'work',
+          id: 1,
+          area: 'career',
           title: 'AI Intern Shift',
           date: '2026-12-13',
           startTime: '09:00',
           endTime: '14:00',
-          notes: 'Prompt evals & dataset review',
+          notes: '',
         },
         {
-          id: 102,
-          area: 'medical',
-          title: 'PCP Follow-up',
+          id: 2,
+          area: 'health',
+          title: 'Doctor Appointment',
           date: '2026-12-13',
           startTime: '11:00',
           endTime: '12:00',
-          mode: 'In-Person',
-          bufferMins: 45,
-          includeBufferInOverlap: true,
-          notes: 'Bring symptom summary',
-        },
-        {
-          id: 103,
-          area: 'work',
-          title: 'AI Intern Shift',
-          date: '2026-12-14',
-          startTime: '09:00',
-          endTime: '15:00',
           notes: '',
         },
         {
-          id: 104,
-          area: 'medical',
-          title: 'Evening Psychiatry / Therapy',
+          id: 3,
+          area: 'career',
+          title: 'AI Intern Shift',
           date: '2026-12-14',
-          startTime: '17:30',
-          endTime: '18:30',
-          mode: 'Telehealth',
-          bufferMins: 10,
-          includeBufferInOverlap: false,
-          notes: 'After work shift',
+          startTime: '09:00',
+          endTime: '17:00',
+          notes: '',
         },
         {
-          id: 105,
-          area: 'work',
-          title: 'AI Intern Shift',
+          id: 4,
+          area: 'health',
+          title: 'Evening Appointment',
+          date: '2026-12-14',
+          startTime: '18:00',
+          endTime: '19:00',
+          notes: '',
+        },
+        {
+          id: 5,
+          area: 'education',
+          title: 'Coursera Module',
           date: '2026-12-15',
-          startTime: '09:00',
-          endTime: '15:00',
+          startTime: '16:00',
+          endTime: '17:30',
           notes: '',
-        },
-        {
-          id: 106,
-          area: 'personal',
-          title: 'Payday',
-          date: '2026-12-18',
-          startTime: '',
-          endTime: '',
-          notes: 'Biweekly paycheck',
         },
       ],
       tasks: [
-        { id: 1, area: 'work', title: 'Test edge-case prompts on evaluation set', urgency: 'high', energyFit: 'high', dueDate: '2026-12-13', done: false },
-        { id: 2, area: 'work', title: 'Write concise daily intern standup note', urgency: 'medium', energyFit: 'low', dueDate: '2026-12-13', done: false },
-        { id: 3, area: 'medical', title: 'Request pharmacy refill before running low', urgency: 'high', energyFit: 'low', dueDate: '2026-12-14', done: false },
-        { id: 4, area: 'personal', title: 'Check bank balance & upcoming bills', urgency: 'medium', energyFit: 'low', dueDate: '2026-12-18', done: false },
+        { id: 1, area: 'career', title: 'Finish evaluation batch', urgency: 'high', dueDate: '2026-12-13', done: false },
+        { id: 2, area: 'health', title: 'Follow up on prescription', urgency: 'high', dueDate: '2026-12-14', done: false },
+        { id: 3, area: 'education', title: 'Read chapter & take notes', urgency: 'medium', dueDate: '2026-12-16', done: false },
+        { id: 4, area: 'personal', title: 'Update job search tracker', urgency: 'medium', dueDate: '2026-12-18', done: false },
       ],
-      hobbies: [
-        { id: 1, kind: 'Reading', title: 'Read 2 chapters of current book', duration: '30m', energy: 'low' },
-        { id: 2, kind: 'Game', title: 'Cozy / puzzle game session', duration: '45m', energy: 'low' },
-        { id: 3, kind: 'Game', title: 'Story RPG / deeper game run', duration: '2h+', energy: 'high' },
+      goals: [
+        { id: 1, horizon: 'short', area: 'career', title: 'Stabilize weekly internship hours & prep portfolio', status: 'In Progress' },
+        { id: 2, horizon: 'long', area: 'career', title: 'Land next full-time / better-fit role', status: 'Active' },
+        { id: 3, horizon: 'short', area: 'health', title: 'Keep consistent medical & sleep log', status: 'Ongoing' },
+      ],
+      learningLogs: [
+        { id: 1, category: 'Coursera', title: 'LLM Systems & Eval', minutes: 45, date: '2026-12-13' },
+        { id: 2, category: 'Reading', title: 'Current book chapter', minutes: 30, date: '2026-12-12' },
+        { id: 3, category: 'Chess', title: 'Tactics & rapid games', minutes: 25, date: '2026-12-12' },
+      ],
+      notes: [
+        { id: 1, area: 'career', title: 'Work & Job Search Notes', body: '' },
+        { id: 2, area: 'health', title: 'Appointment Questions', body: '' },
+        { id: 3, area: 'personal', title: 'General Notes', body: '' },
       ],
       symptoms: [],
     };
@@ -185,43 +240,62 @@
     function App() {
       const [state, setState] = useState(() => {
         try {
-          const saved = localStorage.getItem(STORAGE_KEY);
-          return saved ? { ...DEFAULT_STATE, ...JSON.parse(saved) } : DEFAULT_STATE;
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return DEFAULT_STATE;
+          const parsed = JSON.parse(raw);
+          return {
+            ...DEFAULT_STATE,
+            ...parsed,
+            payConfig: { ...DEFAULT_STATE.payConfig, ...(parsed.payConfig || {}) },
+          };
         } catch {
           return DEFAULT_STATE;
         }
       });
 
       const [toast, setToast] = useState('');
+      const [newAreaName, setNewAreaName] = useState('');
       const [editingBlock, setEditingBlock] = useState(null);
 
-      // New calendar block form state
-      const [blockArea, setBlockArea] = useState('work');
+      // Calendar block form
+      const [blockArea, setBlockArea] = useState('career');
       const [blockTitle, setBlockTitle] = useState('');
       const [blockDate, setBlockDate] = useState(TODAY_STR);
-      const [blockStart, setBlockStart] = useState('10:00');
-      const [blockEnd, setBlockEnd] = useState('11:30');
-      const [blockMode, setBlockMode] = useState('In-Person');
-      const [blockBuffer, setBlockBuffer] = useState(30);
-      const [blockIncludeBuffer, setBlockIncludeBuffer] = useState(false);
+      const [blockStart, setBlockStart] = useState('09:00');
+      const [blockEnd, setBlockEnd] = useState('13:00');
+      const [blockNotes, setBlockNotes] = useState('');
 
-      // New task form state
+      // Early clock-out / missed work entry
+      const [earlyDate, setEarlyDate] = useState(TODAY_STR);
+      const [earlyHours, setEarlyHours] = useState('1.0');
+      const [earlyReason, setEarlyReason] = useState('Clocked out early');
+      const [earlyBlockId, setEarlyBlockId] = useState('');
+
+      // Task form
       const [taskTitle, setTaskTitle] = useState('');
-      const [taskArea, setTaskArea] = useState('work');
+      const [taskArea, setTaskArea] = useState('career');
       const [taskUrgency, setTaskUrgency] = useState('high');
-      const [taskEnergy, setTaskEnergy] = useState('high');
       const [taskDue, setTaskDue] = useState(TODAY_STR);
 
-      // Hobby / free-time state
-      const [hobbyKind, setHobbyKind] = useState('Reading');
-      const [hobbyTitle, setHobbyTitle] = useState('');
-      const [hobbyDuration, setHobbyDuration] = useState('30m');
-      const [hobbyEnergy, setHobbyEnergy] = useState('low');
-      const [pickedHobby, setPickedHobby] = useState(null);
+      // Goal form
+      const [goalHorizon, setGoalHorizon] = useState('short');
+      const [goalArea, setGoalArea] = useState('career');
+      const [goalTitle, setGoalTitle] = useState('');
 
-      // Out-of-sight symptom drawer state
-      const [symptomOpen, setSymptomOpen] = useState(false);
-      const [symptomType, setSymptomType] = useState('Brain Fog');
+      // Learning log form (Coursera, Reading, Chess, etc.)
+      const [learnCat, setLearnCat] = useState('Coursera');
+      const [learnTitle, setLearnTitle] = useState('');
+      const [learnMins, setLearnMins] = useState('30');
+
+      // Notes state
+      const [activeNoteId, setActiveNoteId] = useState(() => (DEFAULT_STATE.notes[0]?.id ?? null));
+      const [newNoteTitle, setNewNoteTitle] = useState('');
+      const [newNoteArea, setNewNoteArea] = useState('personal');
+
+      // Tucked-away symptom vault drawer
+      const [vaultOpen, setVaultOpen] = useState(false);
+      const [vaultTab, setVaultTab] = useState('log'); // 'log' | 'trends'
+      const [symptomInput, setSymptomInput] = useState('');
       const [symptomSeverity, setSymptomSeverity] = useState(3);
       const [symptomNote, setSymptomNote] = useState('');
 
@@ -235,91 +309,121 @@
 
       const notify = (msg) => {
         setToast(msg);
-        setTimeout(() => setToast(''), 2200);
+        setTimeout(() => setToast(''), 2000);
       };
 
-      // Calculate missed work hours strictly from calendar overlap between medical windows and work blocks
-      const getMissedWorkForMedicalBlock = (medBlock, allBlocks) => {
-        if (medBlock.area !== 'medical') return 0;
-        const startM = timeToMinutes(medBlock.startTime);
-        const endM = timeToMinutes(medBlock.endTime);
-        if (startM === null || endM === null) return 0;
+      const areaMap = useMemo(() => {
+        const map = {};
+        for (const a of state.areas) map[a.id] = a.label;
+        return map;
+      }, [state.areas]);
 
-        const buf = medBlock.includeBufferInOverlap ? (Number(medBlock.bufferMins) || 0) : 0;
-        const effStart = addMinutesToTime(medBlock.startTime, -buf);
-        const effEnd = addMinutesToTime(medBlock.endTime, buf);
-
-        const dayWorkBlocks = allBlocks.filter(b => b.area === 'work' && b.date === medBlock.date);
-        let totalOverlap = 0;
-        for (const wb of dayWorkBlocks) {
-          totalOverlap += calcOverlapHours(effStart, effEnd, wb.startTime, wb.endTime);
-        }
-        return Number(totalOverlap.toFixed(2));
+      const addCustomArea = (e) => {
+        e.preventDefault();
+        const trimmed = newAreaName.trim();
+        if (!trimmed) return;
+        const id = trimmed.toLowerCase().replace(/[^a-z0-9]+/g, '_') + '_' + Date.now().toString().slice(-4);
+        setState(prev => ({
+          ...prev,
+          areas: [...prev.areas, { id, label: trimmed }],
+        }));
+        setNewAreaName('');
+        notify(`Added "${trimmed}" area`);
       };
 
-      const workStats = useMemo(() => {
-        const workBlocks = state.blocks.filter(b => b.area === 'work');
-        const medBlocks = state.blocks.filter(b => b.area === 'medical');
-
-        let scheduledWorkHrs = 0;
-        for (const wb of workBlocks) {
-          const s = timeToMinutes(wb.startTime);
-          const e = timeToMinutes(wb.endTime);
-          if (s !== null && e !== null && e > s) {
-            scheduledWorkHrs += (e - s) / 60;
+      // Direct time overlap between Health blocks and Career blocks on the same date
+      const overlapByHealthBlockId = useMemo(() => {
+        const result = {};
+        const careerBlocks = state.blocks.filter(b => b.area === 'career');
+        for (const hb of state.blocks.filter(b => b.area === 'health')) {
+          const sameDayCareer = careerBlocks.filter(cb => cb.date === hb.date);
+          let ov = 0;
+          for (const cb of sameDayCareer) {
+            ov += overlapHours(hb.startTime, hb.endTime, cb.startTime, cb.endTime);
           }
+          result[hb.id] = Number(ov.toFixed(2));
         }
-
-        let missedFromOverlapHrs = 0;
-        const overlapByBlockId = {};
-        for (const mb of medBlocks) {
-          const ov = getMissedWorkForMedicalBlock(mb, state.blocks);
-          overlapByBlockId[mb.id] = ov;
-          missedFromOverlapHrs += ov;
-        }
-
-        const effectiveWorkHrs = Number((scheduledWorkHrs - missedFromOverlapHrs).toFixed(2));
-        const netVsTarget = Number((effectiveWorkHrs - state.weeklyTargetHours).toFixed(2));
-
-        return {
-          scheduledWorkHrs: Number(scheduledWorkHrs.toFixed(2)),
-          missedFromOverlapHrs: Number(missedFromOverlapHrs.toFixed(2)),
-          effectiveWorkHrs,
-          netVsTarget,
-          overlapByBlockId,
-        };
-      }, [state.blocks, state.weeklyTargetHours]);
-
-      const nextPaydayInfo = useMemo(() => {
-        const paydays = state.blocks
-          .filter(b => b.area === 'personal' && b.title.toLowerCase().includes('payday') && b.date >= TODAY_STR)
-          .sort((a, b) => a.date.localeCompare(b.date));
-        if (!paydays.length) return null;
-        const next = paydays[0];
-        const diff = Math.ceil(
-          (new Date(next.date + 'T12:00:00') - new Date(TODAY_STR + 'T12:00:00')) / (1000 * 60 * 60 * 24)
-        );
-        return { ...next, daysAway: diff };
+        return result;
       }, [state.blocks]);
 
-      const addCalendarBlock = (e) => {
+      const totalHealthOverlapHours = useMemo(() => {
+        return Number(
+          Object.values(overlapByHealthBlockId).reduce((acc, v) => acc + v, 0).toFixed(2)
+        );
+      }, [overlapByHealthBlockId]);
+
+      const totalOtherMakeupHours = useMemo(() => {
+        return Number(
+          state.makeupEvents.reduce((acc, m) => acc + (Number(m.hours) || 0), 0).toFixed(2)
+        );
+      }, [state.makeupEvents]);
+
+      const totalHoursToMakeup = useMemo(() => {
+        return Number((totalHealthOverlapHours + totalOtherMakeupHours).toFixed(2));
+      }, [totalHealthOverlapHours, totalOtherMakeupHours]);
+
+      // Career hours breakdown: Daily, Weekly, Biweekly Pay Period, and Pay
+      const careerMetrics = useMemo(() => {
+        const careerBlocks = state.blocks.filter(b => b.area === 'career');
+        const currentWeekSet = new Set(getWeekDates(TODAY_STR));
+        const payPeriod = getBiweeklyPeriod(TODAY_STR, state.payConfig.biweeklyAnchorStart);
+
+        let todayScheduled = 0;
+        let weekScheduled = 0;
+        let periodScheduled = 0;
+
+        for (const cb of careerBlocks) {
+          const dur = blockDurationHours(cb.startTime, cb.endTime);
+          if (cb.date === TODAY_STR) todayScheduled += dur;
+          if (currentWeekSet.has(cb.date)) weekScheduled += dur;
+          if (cb.date >= payPeriod.startStr && cb.date <= payPeriod.endStr) periodScheduled += dur;
+        }
+
+        // Subtract direct health overlap on those dates
+        let todayOverlap = 0;
+        let weekOverlap = 0;
+        let periodOverlap = 0;
+        for (const hb of state.blocks.filter(b => b.area === 'health')) {
+          const ov = overlapByHealthBlockId[hb.id] || 0;
+          if (hb.date === TODAY_STR) todayOverlap += ov;
+          if (currentWeekSet.has(hb.date)) weekOverlap += ov;
+          if (hb.date >= payPeriod.startStr && hb.date <= payPeriod.endStr) periodOverlap += ov;
+        }
+
+        const todayNet = Number(Math.max(0, todayScheduled - todayOverlap).toFixed(2));
+        const weekNet = Number(Math.max(0, weekScheduled - weekOverlap).toFixed(2));
+        const periodNet = Number(Math.max(0, periodScheduled - periodOverlap).toFixed(2));
+        const rate = Number(state.payConfig.hourlyRate) || 0;
+
+        return {
+          todayScheduled: Number(todayScheduled.toFixed(2)),
+          todayNet,
+          weekScheduled: Number(weekScheduled.toFixed(2)),
+          weekNet,
+          periodLabel: payPeriod.label,
+          periodScheduled: Number(periodScheduled.toFixed(2)),
+          periodNet,
+          estimatedPeriodPay: Number((periodNet * rate).toFixed(2)),
+          estimatedWeekPay: Number((weekNet * rate).toFixed(2)),
+        };
+      }, [state.blocks, state.payConfig, overlapByHealthBlockId]);
+
+      const addBlock = (e) => {
         e.preventDefault();
         if (!blockTitle.trim()) return;
-        const newBlock = {
+        const item = {
           id: Date.now(),
           area: blockArea,
           title: blockTitle.trim(),
           date: blockDate,
-          startTime: blockArea === 'personal' && blockTitle.toLowerCase().includes('payday') ? '' : blockStart,
-          endTime: blockArea === 'personal' && blockTitle.toLowerCase().includes('payday') ? '' : blockEnd,
-          mode: blockArea === 'medical' ? blockMode : undefined,
-          bufferMins: blockArea === 'medical' ? Number(blockBuffer) || 0 : undefined,
-          includeBufferInOverlap: blockArea === 'medical' ? blockIncludeBuffer : undefined,
-          notes: '',
+          startTime: blockStart,
+          endTime: blockEnd,
+          notes: blockNotes.trim(),
         };
-        setState(prev => ({ ...prev, blocks: [...prev.blocks, newBlock] }));
+        setState(prev => ({ ...prev, blocks: [...prev.blocks, item] }));
         setBlockTitle('');
-        notify(`Added to ${blockArea} calendar`);
+        setBlockNotes('');
+        notify('Added to calendar');
       };
 
       const saveEditedBlock = (e) => {
@@ -330,13 +434,54 @@
           blocks: prev.blocks.map(b => (b.id === editingBlock.id ? editingBlock : b)),
         }));
         setEditingBlock(null);
-        notify('Calendar block updated');
+        notify('Block updated');
       };
 
-      const deleteBlock = (id) => {
+      const removeBlock = (id) => {
         setState(prev => ({ ...prev, blocks: prev.blocks.filter(b => b.id !== id) }));
         setEditingBlock(null);
-        notify('Block removed');
+        notify('Block deleted');
+      };
+
+      const logEarlyClockOutOrMissed = (e) => {
+        e.preventDefault();
+        const hrs = parseFloat(earlyHours);
+        if (!hrs || hrs <= 0) return;
+
+        // If user selected a career shift to shorten upon clocking out early, adjust its endTime automatically
+        let updatedBlocks = state.blocks;
+        if (earlyBlockId) {
+          const target = state.blocks.find(b => String(b.id) === String(earlyBlockId));
+          const endMins = timeToMinutes(target?.endTime);
+          if (target && endMins !== null) {
+            const newEnd = minutesToTime(endMins - hrs * 60);
+            updatedBlocks = state.blocks.map(b => (b.id === target.id ? { ...b, endTime: newEnd } : b));
+          }
+        }
+
+        const entry = {
+          id: Date.now(),
+          date: earlyDate,
+          hours: Number(hrs.toFixed(2)),
+          reason: earlyReason.trim() || 'Missed work / early clock-out',
+        };
+
+        setState(prev => ({
+          ...prev,
+          blocks: updatedBlocks,
+          makeupEvents: [entry, ...prev.makeupEvents],
+        }));
+        setEarlyHours('1.0');
+        setEarlyBlockId('');
+        notify('Logged missed hours to make up');
+      };
+
+      const deleteMakeupEvent = (id) => {
+        setState(prev => ({
+          ...prev,
+          makeupEvents: prev.makeupEvents.filter(m => m.id !== id),
+        }));
+        notify('Removed make-up entry');
       };
 
       const addTask = (e) => {
@@ -350,7 +495,6 @@
               area: taskArea,
               title: taskTitle.trim(),
               urgency: taskUrgency,
-              energyFit: taskEnergy,
               dueDate: taskDue,
               done: false,
             },
@@ -368,69 +512,125 @@
         }));
       };
 
-      const scoreTaskForMe = (task) => {
-        let score = 0;
-        if (task.urgency === 'high') score += 30;
-        else if (task.urgency === 'medium') score += 15;
-        else score += 5;
+      // Priority view strictly based on due date & urgency
+      const urgencyWeight = { high: 3, medium: 2, low: 1 };
 
-        if (task.dueDate === TODAY_STR) score += 20;
-        else if (task.dueDate < TODAY_STR && !task.done) score += 25;
-
-        const lowBatteryNow = state.energy === 'Low / Foggy' || state.energy === 'Overstimulated';
-        if (lowBatteryNow && task.energyFit === 'low') score += 25;
-        if (!lowBatteryNow && task.energyFit === 'high') score += 20;
-        if (lowBatteryNow && task.energyFit === 'high') score -= 10;
-
-        if (state.areaFilter !== 'all' && task.area === state.areaFilter) score += 15;
-        return score;
-      };
-
-      const filteredTasks = useMemo(() => {
-        let list = state.tasks.filter(t => (state.areaFilter === 'all' ? true : t.area === state.areaFilter));
+      const displayedTasks = useMemo(() => {
+        let list = state.tasks.filter(t => (state.activeArea === 'all' ? true : t.area === state.activeArea));
         if (state.viewMode === 'today') {
           list = list.filter(t => t.dueDate === TODAY_STR);
         } else if (state.viewMode === 'priority') {
-          list = [...list].sort((a, b) => scoreTaskForMe(b) - scoreTaskForMe(a));
+          list = [...list].sort((a, b) => {
+            if (a.done !== b.done) return a.done ? 1 : -1;
+            const dateCmp = (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+            if (dateCmp !== 0) return dateCmp;
+            return (urgencyWeight[b.urgency] || 0) - (urgencyWeight[a.urgency] || 0);
+          });
         }
         return list;
-      }, [state.tasks, state.areaFilter, state.viewMode, state.energy]);
+      }, [state.tasks, state.activeArea, state.viewMode]);
 
-      const filteredBlocks = useMemo(() => {
-        return state.blocks.filter(b => (state.areaFilter === 'all' ? true : b.area === state.areaFilter));
-      }, [state.blocks, state.areaFilter]);
+      const displayedBlocks = useMemo(() => {
+        return state.blocks.filter(b => (state.activeArea === 'all' ? true : b.area === state.activeArea));
+      }, [state.blocks, state.activeArea]);
 
-      const addHobby = (e) => {
+      const addGoal = (e) => {
         e.preventDefault();
-        if (!hobbyTitle.trim()) return;
+        if (!goalTitle.trim()) return;
         setState(prev => ({
           ...prev,
-          hobbies: [
-            ...prev.hobbies,
+          goals: [
+            ...prev.goals,
             {
               id: Date.now(),
-              kind: hobbyKind,
-              title: hobbyTitle.trim(),
-              duration: hobbyDuration,
-              energy: hobbyEnergy,
+              horizon: goalHorizon,
+              area: goalArea,
+              title: goalTitle.trim(),
+              status: 'Active',
             },
           ],
         }));
-        setHobbyTitle('');
-        notify('Saved to Reading & Games');
+        setGoalTitle('');
+        notify('Goal saved');
       };
 
-      const pickHobbyForNow = () => {
-        const lowBatteryNow = state.energy === 'Low / Foggy' || state.energy === 'Overstimulated';
-        const matching = state.hobbies.filter(h => (lowBatteryNow ? h.energy === 'low' : true));
-        const pool = matching.length ? matching : state.hobbies;
-        if (!pool.length) return;
-        const chosen = pool[Math.floor(Math.random() * pool.length)];
-        setPickedHobby(chosen);
-      };
-
-      const saveSymptom = (e) => {
+      const addLearningLog = (e) => {
         e.preventDefault();
+        if (!learnTitle.trim()) return;
+        setState(prev => ({
+          ...prev,
+          learningLogs: [
+            {
+              id: Date.now(),
+              category: learnCat,
+              title: learnTitle.trim(),
+              minutes: parseInt(learnMins, 10) || 15,
+              date: TODAY_STR,
+            },
+            ...prev.learningLogs,
+          ],
+        }));
+        setLearnTitle('');
+        notify('Learning time logged');
+      };
+
+      const activeNote = useMemo(() => {
+        return state.notes.find(n => n.id === activeNoteId) || state.notes[0] || null;
+      }, [state.notes, activeNoteId]);
+
+      const updateActiveNoteBody = (body) => {
+        if (!activeNote) return;
+        setState(prev => ({
+          ...prev,
+          notes: prev.notes.map(n => (n.id === activeNote.id ? { ...n, body } : n)),
+        }));
+      };
+
+      const createNotePage = (e) => {
+        e.preventDefault();
+        if (!newNoteTitle.trim()) return;
+        const created = {
+          id: Date.now(),
+          area: newNoteArea,
+          title: newNoteTitle.trim(),
+          body: '',
+        };
+        setState(prev => ({ ...prev, notes: [...prev.notes, created] }));
+        setActiveNoteId(created.id);
+        setNewNoteTitle('');
+        notify('Note created');
+      };
+
+      // Only symptoms previously logged by the user
+      const knownSymptomNames = useMemo(() => {
+        const set = new Set();
+        for (const s of state.symptoms) {
+          if (s.name && s.name.trim()) set.add(s.name.trim());
+        }
+        return Array.from(set);
+      }, [state.symptoms]);
+
+      const symptomTrends = useMemo(() => {
+        const stats = {};
+        for (const s of state.symptoms) {
+          const key = s.name;
+          if (!stats[key]) stats[key] = { count: 0, totalSev: 0, lastDate: s.date };
+          stats[key].count += 1;
+          stats[key].totalSev += Number(s.severity) || 0;
+          if (s.date > stats[key].lastDate) stats[key].lastDate = s.date;
+        }
+        return Object.entries(stats).map(([name, info]) => ({
+          name,
+          count: info.count,
+          avgSev: (info.totalSev / info.count).toFixed(1),
+          lastDate: info.lastDate,
+        }));
+      }, [state.symptoms]);
+
+      const saveSymptomEntry = (e) => {
+        e.preventDefault();
+        const name = symptomInput.trim();
+        if (!name) return;
         setState(prev => ({
           ...prev,
           symptoms: [
@@ -438,119 +638,128 @@
               id: Date.now(),
               date: TODAY_STR,
               time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-              type: symptomType,
+              name,
               severity: symptomSeverity,
               note: symptomNote.trim(),
             },
             ...prev.symptoms,
           ],
         }));
-        setSymptomNote('');
+        setSymptomInput('');
         setSymptomSeverity(3);
-        setSymptomOpen(false);
-        notify('Symptom logged privately');
+        setSymptomNote('');
+        setVaultOpen(false);
+        notify('Saved to symptom vault');
       };
 
       const weekDates = useMemo(() => getWeekDates(TODAY_STR), []);
       const monthData = useMemo(() => getMonthCells(TODAY_STR), []);
+      const careerBlocksList = useMemo(() => state.blocks.filter(b => b.area === 'career'), [state.blocks]);
 
-      const areaBadgeStyle = (area) => {
-        if (area === 'medical') return 'bg-rose-950/80 text-rose-200 border-rose-500/40';
-        if (area === 'work') return 'bg-indigo-950/80 text-indigo-200 border-indigo-500/40';
-        return 'bg-emerald-950/80 text-emerald-200 border-emerald-500/40';
+      const areaChipClass = (areaId) => {
+        if (areaId === 'health') return 'bg-rose-950/70 text-rose-200 border-rose-500/40';
+        if (areaId === 'career') return 'bg-amber-950/60 text-amber-200 border-amber-400/40';
+        if (areaId === 'education') return 'bg-violet-950/80 text-violet-200 border-violet-400/40';
+        if (areaId === 'personal') return 'bg-emerald-950/70 text-emerald-200 border-emerald-500/40';
+        return 'bg-velvetlift text-moonsilver border-moonborder';
       };
 
       return (
         <div className="max-w-7xl mx-auto p-4 md:p-6 pb-24 space-y-6">
           {toast && (
-            <div className="fixed top-4 right-4 z-50 bg-teal-950 border border-teal-500/40 text-teal-200 px-4 py-2 rounded-xl text-sm shadow-lg">
-              {toast}
+            <div className="fixed top-4 right-4 z-50 bg-velvetlift border border-celestialgold/50 text-celestialgold px-4 py-2 rounded-xl text-sm shadow-xl">
+              ✦ {toast}
             </div>
           )}
 
-          {/* Top Bar */}
-          <header className="bg-cardbg border border-softborder rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          {/* Header & Pay/Hours Summary */}
+          <header className="bg-velvet/95 border border-moonborder rounded-2xl p-4 md:p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4 shadow-lg">
             <div>
-              <p className="text-xs uppercase tracking-wider text-slate-400">Sun, Dec 13, 2026 • Custom Command Center</p>
-              <h1 className="text-xl font-semibold text-slate-100">Medical • Work • Personal</h1>
+              <p className="text-xs uppercase tracking-[0.2em] text-celestialgold/85">✦ Sun, Dec 13, 2026 • Whimsigoth Command ✦</p>
+              <h1 className="font-display text-2xl font-semibold text-amber-100 mt-0.5 tracking-wide">
+                Astral Ledger & Schedule
+              </h1>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 text-sm">
-              {/* Current Energy / Battery */}
-              <div className="bg-slatebg border border-softborder rounded-xl px-3 py-1.5 flex items-center gap-2">
-                <span className="text-xs text-slate-400">State:</span>
-                <select
-                  value={state.energy}
-                  onChange={(e) => setState(prev => ({ ...prev, energy: e.target.value }))}
-                  className="bg-transparent text-slate-100 font-medium focus:outline-none cursor-pointer"
-                >
-                  <option className="bg-slatebg" value="Low / Foggy">Low / Foggy</option>
-                  <option className="bg-slatebg" value="Steady">Steady</option>
-                  <option className="bg-slatebg" value="High Focus">High Focus</option>
-                  <option className="bg-slatebg" value="Overstimulated">Overstimulated</option>
-                </select>
+            <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm">
+              <div className="bg-voidbg/90 border border-moonborder rounded-xl px-3 py-2">
+                <span className="text-violet-300/80 mr-1.5">Period ({careerMetrics.periodLabel}):</span>
+                <span className="font-semibold text-amber-200">{careerMetrics.periodNet}h</span>
+                <span className="text-violet-300/70 ml-1.5">• Est. ${careerMetrics.estimatedPeriodPay}</span>
               </div>
 
-              {/* Calendar-Calculated Work & Missed-Work Summary */}
-              <div className="bg-slatebg border border-softborder rounded-xl px-3 py-1.5">
-                <span className="text-xs text-slate-400 mr-1.5">Work Net:</span>
-                <span className={`font-semibold ${workStats.netVsTarget >= 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
-                  {workStats.netVsTarget > 0 ? `+${workStats.netVsTarget}h` : `${workStats.netVsTarget}h`}
-                </span>
-                <span className="text-xs text-slate-400 ml-1.5">
-                  ({workStats.effectiveWorkHrs}h eff. / {state.weeklyTargetHours}h target • {workStats.missedFromOverlapHrs}h appt overlap)
-                </span>
+              <div className="bg-voidbg/90 border border-moonborder rounded-xl px-3 py-2">
+                <span className="text-violet-300/80 mr-1.5">Week Net:</span>
+                <span className="font-semibold text-violet-200">{careerMetrics.weekNet}h</span>
               </div>
 
-              {/* Payday Pill */}
-              {nextPaydayInfo && (
-                <div className="bg-slatebg border border-softborder rounded-xl px-3 py-1.5">
-                  <span className="text-xs text-slate-400 mr-1.5">Payday:</span>
-                  <span className="font-medium text-teal-300">
-                    {nextPaydayInfo.daysAway === 0 ? 'Today' : `in ${nextPaydayInfo.daysAway}d (${nextPaydayInfo.date})`}
-                  </span>
-                </div>
-              )}
+              <div className="bg-voidbg/90 border border-moonborder rounded-xl px-3 py-2">
+                <span className="text-violet-300/80 mr-1.5">Hours to Make Up:</span>
+                <span className={`font-semibold ${totalHoursToMakeup > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
+                  {totalHoursToMakeup}h
+                </span>
+              </div>
             </div>
           </header>
 
-          {/* Area Filter Tabs + View Mode Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="inline-flex flex-wrap bg-cardbg border border-softborder p-1 rounded-xl gap-1">
-              {[
-                { id: 'all', label: 'All Areas' },
-                { id: 'medical', label: 'Medical' },
-                { id: 'work', label: 'Work (AI Intern)' },
-                { id: 'personal', label: 'Personal' },
-              ].map(area => (
+          {/* Area Navigation + Add Area + View Mode */}
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-1.5 bg-velvet/90 border border-moonborder p-1.5 rounded-2xl">
+              <button
+                onClick={() => setState(prev => ({ ...prev, activeArea: 'all' }))}
+                className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
+                  state.activeArea === 'all'
+                    ? 'bg-celestialgold/20 text-amber-200 border border-celestialgold/50'
+                    : 'text-violet-200/75 hover:text-amber-100'
+                }`}
+              >
+                All
+              </button>
+              {state.areas.map(area => (
                 <button
                   key={area.id}
-                  onClick={() => setState(prev => ({ ...prev, areaFilter: area.id }))}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${
-                    state.areaFilter === area.id
-                      ? 'bg-teal-600/30 text-teal-200 border border-teal-500/40'
-                      : 'text-slate-400 hover:text-slate-200'
+                  onClick={() => setState(prev => ({ ...prev, activeArea: area.id }))}
+                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
+                    state.activeArea === area.id
+                      ? 'bg-celestialgold/20 text-amber-200 border border-celestialgold/50'
+                      : 'text-violet-200/75 hover:text-amber-100'
                   }`}
                 >
                   {area.label}
                 </button>
               ))}
+
+              <form onSubmit={addCustomArea} className="flex items-center gap-1.5 pl-1">
+                <input
+                  type="text"
+                  value={newAreaName}
+                  onChange={(e) => setNewAreaName(e.target.value)}
+                  placeholder="New area..."
+                  className="w-28 bg-voidbg border border-moonborder rounded-xl px-2.5 py-1 text-xs text-amber-100 placeholder-violet-400/50 focus:outline-none focus:border-celestialgold"
+                />
+                <button
+                  type="submit"
+                  className="bg-velvetlift hover:bg-violet-900/60 border border-moonborder text-celestialgold text-xs px-2.5 py-1 rounded-xl"
+                >
+                  + Add Area
+                </button>
+              </form>
             </div>
 
-            <div className="inline-flex flex-wrap bg-cardbg border border-softborder p-1 rounded-xl gap-1">
+            <div className="inline-flex flex-wrap items-center gap-1 bg-velvet/90 border border-moonborder p-1.5 rounded-2xl self-start">
               {[
                 { id: 'today', label: 'Today' },
                 { id: 'week', label: 'Week Calendar' },
                 { id: 'month', label: 'Month Calendar' },
-                { id: 'priority', label: 'Priority For Me' },
+                { id: 'priority', label: 'Priority' },
               ].map(v => (
                 <button
                   key={v.id}
                   onClick={() => setState(prev => ({ ...prev, viewMode: v.id }))}
-                  className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${
+                  className={`px-3.5 py-1.5 rounded-xl text-sm font-medium transition ${
                     state.viewMode === v.id
-                      ? 'bg-slate-700 text-white border border-slate-500'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-violet-800/60 text-amber-100 border border-violet-400/50'
+                      : 'text-violet-200/75 hover:text-amber-100'
                   }`}
                 >
                   {v.label}
@@ -559,176 +768,119 @@
             </div>
           </div>
 
-          {/* Add / Edit Calendar Block Panel */}
-          <section className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+          {/* Add Calendar Time Block */}
+          <section className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-semibold text-slate-100 text-sm">
-                Add to Calendar (Work Hours, Medical Appts, or Personal / Paydays)
-              </h2>
-              <span className="text-xs text-slate-400">
-                Click any calendar item below to edit times or delete
+              <h2 className="font-display text-base text-amber-200">Add Calendar Time Block</h2>
+              <span className="text-xs text-violet-300/75">
+                Click any block on the calendar to edit or delete • Health blocks auto-calculate direct overlap with Career blocks
               </span>
             </div>
 
-            <form onSubmit={addCalendarBlock} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 text-sm">
+            <form onSubmit={addBlock} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 text-sm">
               <select
                 value={blockArea}
-                onChange={(e) => {
-                  const nextArea = e.target.value;
-                  setBlockArea(nextArea);
-                  if (nextArea === 'work') {
-                    setBlockStart('09:00');
-                    setBlockEnd('15:00');
-                  } else if (nextArea === 'medical') {
-                    setBlockStart('10:00');
-                    setBlockEnd('11:00');
-                  }
-                }}
-                className="bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100"
+                onChange={(e) => setBlockArea(e.target.value)}
+                className="bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100"
               >
-                <option value="work">Work Block</option>
-                <option value="medical">Medical Appt</option>
-                <option value="personal">Personal / Payday</option>
+                {state.areas.map(a => (
+                  <option key={a.id} value={a.id}>{a.label}</option>
+                ))}
               </select>
 
               <input
                 type="text"
                 value={blockTitle}
                 onChange={(e) => setBlockTitle(e.target.value)}
-                placeholder={
-                  blockArea === 'work'
-                    ? 'e.g., AI Intern Shift'
-                    : blockArea === 'medical'
-                    ? 'e.g., Specialist / Therapy'
-                    : 'e.g., Payday or Dentist/Errand'
-                }
-                className="lg:col-span-2 bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500"
+                placeholder="Block title (e.g., Work Shift, Appt)..."
+                className="lg:col-span-2 bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100 placeholder-violet-400/50"
               />
 
               <input
                 type="date"
                 value={blockDate}
                 onChange={(e) => setBlockDate(e.target.value)}
-                className="bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100"
+                className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-2 text-amber-100"
               />
 
               <input
                 type="time"
                 value={blockStart}
                 onChange={(e) => setBlockStart(e.target.value)}
-                className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-100"
+                className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-2 text-amber-100"
               />
 
               <input
                 type="time"
                 value={blockEnd}
                 onChange={(e) => setBlockEnd(e.target.value)}
-                className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-100"
+                className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-2 text-amber-100"
               />
 
               <button
                 type="submit"
-                className="bg-teal-600 hover:bg-teal-500 text-white font-medium rounded-xl px-4 py-2 transition"
+                className="bg-amber-400/20 hover:bg-amber-400/30 border border-celestialgold/60 text-amber-200 font-medium rounded-xl px-4 py-2 transition"
               >
                 + Add Block
               </button>
             </form>
-
-            {blockArea === 'medical' && (
-              <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300 bg-slatebg/60 border border-softborder/70 rounded-xl px-3 py-2">
-                <label className="flex items-center gap-1.5">
-                  <span>Type:</span>
-                  <select
-                    value={blockMode}
-                    onChange={(e) => setBlockMode(e.target.value)}
-                    className="bg-cardbg border border-softborder rounded-lg px-2 py-1"
-                  >
-                    <option value="In-Person">In-Person</option>
-                    <option value="Telehealth">Telehealth</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center gap-1.5">
-                  <span>Buffer (mins):</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="5"
-                    value={blockBuffer}
-                    onChange={(e) => setBlockBuffer(e.target.value)}
-                    className="w-16 bg-cardbg border border-softborder rounded-lg px-2 py-1"
-                  />
-                </label>
-
-                <label className="flex items-center gap-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={blockIncludeBuffer}
-                    onChange={(e) => setBlockIncludeBuffer(e.target.checked)}
-                    className="rounded accent-teal-500"
-                  />
-                  <span>Count transit/decompression buffer in missed-work overlap</span>
-                </label>
-              </div>
-            )}
           </section>
 
-          {/* Calendar Views: Week, Month, or Today */}
+          {/* Week or Month Calendar */}
           {state.viewMode === 'week' && (
-            <section className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+            <section className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-slate-100">Week View (Dec 13 – Dec 19, 2026)</h2>
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-400">Weekly Target:</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    value={state.weeklyTargetHours}
-                    onChange={(e) => setState(prev => ({ ...prev, weeklyTargetHours: parseFloat(e.target.value) || 0 }))}
-                    className="w-16 bg-slatebg border border-softborder rounded-lg px-2 py-1 text-slate-100"
-                  />
-                  <span className="text-slate-400">hrs</span>
-                </div>
+                <h2 className="font-display text-base text-amber-200">Week Calendar</h2>
+                <span className="text-xs text-violet-300/75">Today's Career Net: {careerMetrics.todayNet}h</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
                 {weekDates.map(dateStr => {
-                  const dayBlocks = filteredBlocks.filter(b => b.date === dateStr);
-                  const dObj = new Date(dateStr + 'T12:00:00');
-                  const dayLabel = dObj.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+                  const dayBlocks = displayedBlocks.filter(b => b.date === dateStr);
+                  const dayCareerHrs = state.blocks
+                    .filter(b => b.area === 'career' && b.date === dateStr)
+                    .reduce((sum, b) => sum + blockDurationHours(b.startTime, b.endTime), 0);
+                  const dayOverlapHrs = state.blocks
+                    .filter(b => b.area === 'health' && b.date === dateStr)
+                    .reduce((sum, b) => sum + (overlapByHealthBlockId[b.id] || 0), 0);
+                  const dayNetCareer = Number(Math.max(0, dayCareerHrs - dayOverlapHrs).toFixed(2));
+
+                  const label = parseDateLocal(dateStr).toLocaleDateString('en-US', {
+                    weekday: 'short',
+                    month: 'short',
+                    day: 'numeric',
+                  });
+
                   return (
                     <div
                       key={dateStr}
-                      className={`bg-slatebg/80 border rounded-xl p-2.5 min-h-[160px] space-y-2 ${
-                        dateStr === TODAY_STR ? 'border-teal-500/60' : 'border-softborder'
+                      className={`bg-voidbg/90 border rounded-xl p-2.5 min-h-[175px] space-y-2 ${
+                        dateStr === TODAY_STR ? 'border-celestialgold/70' : 'border-moonborder'
                       }`}
                     >
-                      <div className="flex items-center justify-between text-xs font-medium text-slate-300 border-b border-softborder/60 pb-1.5">
-                        <span>{dayLabel}</span>
-                        {dateStr === TODAY_STR && <span className="text-teal-300">Today</span>}
+                      <div className="flex items-center justify-between text-xs border-b border-moonborder/70 pb-1.5">
+                        <span className="font-medium text-amber-100">{label}</span>
+                        {dayCareerHrs > 0 && (
+                          <span className="text-amber-300/90 text-[11px]">{dayNetCareer}h work</span>
+                        )}
                       </div>
 
                       <div className="space-y-1.5">
                         {dayBlocks.map(b => {
-                          const overlap = b.area === 'medical' ? workStats.overlapByBlockId[b.id] : 0;
+                          const ov = b.area === 'health' ? (overlapByHealthBlockId[b.id] || 0) : 0;
                           return (
                             <button
                               key={b.id}
                               onClick={() => setEditingBlock({ ...b })}
-                              className={`w-full text-left border rounded-lg p-2 text-xs transition hover:brightness-110 ${areaBadgeStyle(b.area)}`}
+                              className={`w-full text-left border rounded-lg p-2 text-xs transition hover:brightness-110 ${areaChipClass(b.area)}`}
                             >
                               <div className="font-semibold truncate">{b.title}</div>
-                              {(b.startTime || b.endTime) && (
-                                <div className="opacity-85 mt-0.5">
-                                  {formatTime12(b.startTime)} – {formatTime12(b.endTime)}
-                                </div>
-                              )}
-                              {b.area === 'medical' && (
-                                <div className="mt-1 text-[11px]">
-                                  {b.mode || 'Appt'} {b.bufferMins ? `• ${b.bufferMins}m buf` : ''}
-                                  <div className={overlap > 0 ? 'text-amber-300 font-medium' : 'opacity-75'}>
-                                    {overlap > 0 ? `Missed work: ${overlap}h` : 'Outside work hours (0h missed)'}
-                                  </div>
+                              <div className="opacity-85 text-[11px] mt-0.5">
+                                {formatTime12(b.startTime)} – {formatTime12(b.endTime)}
+                              </div>
+                              {b.area === 'health' && ov > 0 && (
+                                <div className="text-[11px] text-amber-300 font-medium mt-0.5">
+                                  Overlap: -{ov}h work
                                 </div>
                               )}
                             </button>
@@ -743,33 +895,32 @@
           )}
 
           {state.viewMode === 'month' && (
-            <section className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
-              <h2 className="font-semibold text-slate-100">December 2026 Calendar</h2>
-              <div className="grid grid-cols-7 gap-2 text-center text-xs text-slate-400">
-                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                  <div key={day} className="py-1 font-medium">{day}</div>
+            <section className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
+              <h2 className="font-display text-base text-amber-200">Month Calendar</h2>
+              <div className="grid grid-cols-7 gap-2 text-center text-xs text-violet-300/80">
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+                  <div key={d} className="py-1 font-medium">{d}</div>
                 ))}
               </div>
               <div className="grid grid-cols-7 gap-2">
                 {monthData.cells.map((dateStr, idx) => {
-                  if (!dateStr) return <div key={`empty-${idx}`} className="bg-slatebg/30 rounded-xl min-h-[90px]" />;
-                  const dayBlocks = filteredBlocks.filter(b => b.date === dateStr);
-                  const dayNum = Number(dateStr.slice(-2));
+                  if (!dateStr) return <div key={`empty-${idx}`} className="bg-voidbg/30 rounded-xl min-h-[90px]" />;
+                  const dayBlocks = displayedBlocks.filter(b => b.date === dateStr);
                   return (
                     <div
                       key={dateStr}
-                      className={`bg-slatebg/80 border rounded-xl p-2 min-h-[95px] space-y-1 ${
-                        dateStr === TODAY_STR ? 'border-teal-500' : 'border-softborder'
+                      className={`bg-voidbg/90 border rounded-xl p-2 min-h-[95px] space-y-1 ${
+                        dateStr === TODAY_STR ? 'border-celestialgold' : 'border-moonborder'
                       }`}
                     >
-                      <div className="text-xs font-semibold text-slate-300">{dayNum}</div>
+                      <div className="text-xs font-semibold text-amber-200">{Number(dateStr.slice(-2))}</div>
                       {dayBlocks.map(b => (
                         <button
                           key={b.id}
                           onClick={() => setEditingBlock({ ...b })}
-                          className={`w-full text-left border rounded px-1.5 py-0.5 text-[11px] truncate block ${areaBadgeStyle(b.area)}`}
+                          className={`w-full text-left border rounded px-1.5 py-0.5 text-[11px] truncate block ${areaChipClass(b.area)}`}
                         >
-                          {b.startTime ? `${formatTime12(b.startTime)} ` : ''}{b.title}
+                          {b.title}
                         </button>
                       ))}
                     </div>
@@ -779,288 +930,530 @@
             </section>
           )}
 
-          {/* Lower Workspace: Tasks (Today / Priority / All) + Personal Hobbies & Scratchpad */}
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left 2 Columns: Tasks */}
-            <div className="lg:col-span-2 bg-cardbg border border-softborder rounded-2xl p-4 space-y-4">
-              <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-slate-100">
-                  {state.viewMode === 'priority'
-                    ? `Priority Queue (Tailored to "${state.energy}" state)`
-                    : state.viewMode === 'today'
-                    ? "Today's Tasks"
-                    : 'Tasks'}
-                </h2>
-                <span className="text-xs text-slate-400">
-                  {filteredTasks.filter(t => !t.done).length} open
-                </span>
+          {/* Separate Hours, Pay Period & Make-Up Work Ledger */}
+          <section className="bg-velvet/95 border border-moonborder rounded-2xl p-4 md:p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-base text-amber-200">Hours, Pay & Make-Up Ledger</h2>
+                <p className="text-xs text-violet-300/75">
+                  Separate from the calendar grid so you can inspect/edit hours, pay cycle settings, and missed work (overlap or early clock-out).
+                </p>
               </div>
-
-              <form onSubmit={addTask} className="grid grid-cols-1 sm:grid-cols-6 gap-2 text-sm">
-                <input
-                  type="text"
-                  value={taskTitle}
-                  onChange={(e) => setTaskTitle(e.target.value)}
-                  placeholder="New task..."
-                  className="sm:col-span-2 bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500"
-                />
-                <select
-                  value={taskArea}
-                  onChange={(e) => setTaskArea(e.target.value)}
-                  className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-200"
-                >
-                  <option value="work">Work</option>
-                  <option value="medical">Medical</option>
-                  <option value="personal">Personal</option>
-                </select>
-                <select
-                  value={taskUrgency}
-                  onChange={(e) => setTaskUrgency(e.target.value)}
-                  className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-200"
-                >
-                  <option value="high">High Urgency</option>
-                  <option value="medium">Medium</option>
-                  <option value="low">Low Urgency</option>
-                </select>
-                <select
-                  value={taskEnergy}
-                  onChange={(e) => setTaskEnergy(e.target.value)}
-                  className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-200"
-                >
-                  <option value="high">High Energy</option>
-                  <option value="low">Low Energy</option>
-                </select>
-                <button
-                  type="submit"
-                  className="bg-teal-600 hover:bg-teal-500 text-white font-medium rounded-xl px-3 py-2 transition"
-                >
-                  Add
-                </button>
-              </form>
-
-              <ul className="space-y-2">
-                {filteredTasks.map(task => (
-                  <li
-                    key={task.id}
-                    className="flex flex-wrap items-center justify-between gap-2 bg-slatebg/80 border border-softborder/80 rounded-xl px-3.5 py-2.5 text-sm"
-                  >
-                    <label className="flex items-center gap-3 cursor-pointer flex-1">
-                      <input
-                        type="checkbox"
-                        checked={task.done}
-                        onChange={() => toggleTask(task.id)}
-                        className="w-4 h-4 rounded accent-teal-500"
-                      />
-                      <span className={task.done ? 'line-through text-slate-500' : 'text-slate-100'}>
-                        {task.title}
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-2 text-xs">
-                      <span className={`px-2 py-0.5 rounded-full border ${areaBadgeStyle(task.area)}`}>
-                        {task.area}
-                      </span>
-                      <span className="text-slate-400">
-                        {task.energyFit === 'high' ? '⚡ High' : '🪫 Low'} • {task.urgency}
-                      </span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
             </div>
 
-            {/* Right Column: Reading & Games + Brain Dump */}
-            <div className="space-y-6">
-              {/* Reading & Games Free-Time Picker */}
-              <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+            {/* Pay Cycle & Rate Config */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-voidbg/80 border border-moonborder rounded-xl p-3 text-xs">
+              <div>
+                <label className="block text-violet-300/80 mb-1">Hourly Rate ($)</label>
+                <input
+                  type="number"
+                  step="0.25"
+                  value={state.payConfig.hourlyRate}
+                  onChange={(e) =>
+                    setState(prev => ({
+                      ...prev,
+                      payConfig: { ...prev.payConfig, hourlyRate: parseFloat(e.target.value) || 0 },
+                    }))
+                  }
+                  className="w-full bg-velvet border border-moonborder rounded-lg px-2.5 py-1.5 text-amber-100"
+                />
+              </div>
+              <div>
+                <label className="block text-violet-300/80 mb-1">Biweekly Period Anchor Start</label>
+                <input
+                  type="date"
+                  value={state.payConfig.biweeklyAnchorStart}
+                  onChange={(e) =>
+                    setState(prev => ({
+                      ...prev,
+                      payConfig: { ...prev.payConfig, biweeklyAnchorStart: e.target.value },
+                    }))
+                  }
+                  className="w-full bg-velvet border border-moonborder rounded-lg px-2.5 py-1.5 text-amber-100"
+                />
+              </div>
+              <div className="flex flex-col justify-center">
+                <span className="text-violet-300/80">Totals Summary</span>
+                <span className="text-amber-200 font-semibold mt-0.5">
+                  Today: {careerMetrics.todayNet}h • Week: {careerMetrics.weekNet}h • Period: {careerMetrics.periodNet}h (${careerMetrics.estimatedPeriodPay})
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Career Time Blocks Table/List */}
+              <div className="bg-voidbg/80 border border-moonborder rounded-xl p-3 space-y-2.5">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-200/90">
+                  Career Time Blocks ({careerBlocksList.length})
+                </h3>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-moonborder/70 text-violet-300/75">
+                        <th className="py-1.5 pr-2">Date</th>
+                        <th className="py-1.5 pr-2">Title</th>
+                        <th className="py-1.5 pr-2">Time</th>
+                        <th className="py-1.5 pr-2">Hours</th>
+                        <th className="py-1.5 text-right">Edit</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-moonborder/40">
+                      {careerBlocksList.map(cb => {
+                        const dur = Number(blockDurationHours(cb.startTime, cb.endTime).toFixed(2));
+                        return (
+                          <tr key={cb.id}>
+                            <td className="py-2 pr-2 text-violet-200">{cb.date}</td>
+                            <td className="py-2 pr-2 text-amber-100 font-medium">{cb.title}</td>
+                            <td className="py-2 pr-2 text-violet-300/80">
+                              {formatTime12(cb.startTime)}–{formatTime12(cb.endTime)}
+                            </td>
+                            <td className="py-2 pr-2 text-amber-200">{dur}h</td>
+                            <td className="py-2 text-right">
+                              <button
+                                onClick={() => setEditingBlock({ ...cb })}
+                                className="text-celestialgold hover:underline"
+                              >
+                                Edit
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Hours to Make Up (Health Overlap + Early Clock-Outs / Other Missed Work) */}
+              <div className="bg-voidbg/80 border border-moonborder rounded-xl p-3 space-y-3">
                 <div className="flex items-center justify-between">
-                  <h2 className="font-semibold text-slate-100 text-sm">Reading & Games</h2>
-                  <button
-                    type="button"
-                    onClick={pickHobbyForNow}
-                    className="bg-emerald-700/60 hover:bg-emerald-600/70 border border-emerald-500/40 text-emerald-100 text-xs font-medium px-3 py-1 rounded-lg transition"
-                  >
-                    Pick One For Me
-                  </button>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-200/90">
+                    Hours to Make Up ({totalHoursToMakeup}h total)
+                  </h3>
+                  <span className="text-[11px] text-violet-300/75">
+                    Health overlap: {totalHealthOverlapHours}h • Other / Early clock-out: {totalOtherMakeupHours}h
+                  </span>
                 </div>
 
-                {pickedHobby && (
-                  <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-xl p-3 text-xs text-emerald-100">
-                    <div className="font-semibold">
-                      {pickedHobby.kind}: {pickedHobby.title}
-                    </div>
-                    <div className="text-emerald-300/80 mt-0.5">
-                      {pickedHobby.duration} • {pickedHobby.energy === 'low' ? 'Low-battery friendly' : 'Higher-focus'}
-                    </div>
-                  </div>
-                )}
+                <form onSubmit={logEarlyClockOutOrMissed} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                  <input
+                    type="date"
+                    value={earlyDate}
+                    onChange={(e) => setEarlyDate(e.target.value)}
+                    className="bg-velvet border border-moonborder rounded-lg px-2 py-1.5 text-amber-100"
+                  />
+                  <input
+                    type="number"
+                    step="0.25"
+                    min="0.25"
+                    value={earlyHours}
+                    onChange={(e) => setEarlyHours(e.target.value)}
+                    placeholder="Hours"
+                    className="bg-velvet border border-moonborder rounded-lg px-2 py-1.5 text-amber-100"
+                  />
+                  <input
+                    type="text"
+                    value={earlyReason}
+                    onChange={(e) => setEarlyReason(e.target.value)}
+                    placeholder="Reason (e.g., clocked out early)"
+                    className="bg-velvet border border-moonborder rounded-lg px-2 py-1.5 text-amber-100 placeholder-violet-400/50"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-violet-800/70 hover:bg-violet-700/80 border border-violet-400/40 text-amber-100 rounded-lg px-2.5 py-1.5 font-medium"
+                  >
+                    + Log Missed
+                  </button>
+                </form>
 
-                <form onSubmit={addHobby} className="space-y-2 text-xs">
-                  <div className="flex gap-2">
-                    <select
-                      value={hobbyKind}
-                      onChange={(e) => setHobbyKind(e.target.value)}
-                      className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-slate-100"
-                    >
-                      <option value="Reading">Reading</option>
-                      <option value="Game">Game</option>
-                    </select>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-violet-300/75 shrink-0">Optional shorten shift:</span>
+                  <select
+                    value={earlyBlockId}
+                    onChange={(e) => setEarlyBlockId(e.target.value)}
+                    className="flex-1 bg-velvet border border-moonborder rounded-lg px-2 py-1 text-amber-100"
+                  >
+                    <option value="">Don't alter a calendar block</option>
+                    {careerBlocksList.map(cb => (
+                      <option key={cb.id} value={cb.id}>
+                        {cb.date} — {cb.title} ({formatTime12(cb.startTime)}–{formatTime12(cb.endTime)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <ul className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
+                  {state.blocks
+                    .filter(b => (overlapByHealthBlockId[b.id] || 0) > 0)
+                    .map(b => (
+                      <li key={`ov-${b.id}`} className="flex items-center justify-between bg-velvet/80 border border-moonborder/60 rounded-lg px-2.5 py-1.5">
+                        <span className="text-rose-200">
+                          {b.date} • {b.title} (Health overlap)
+                        </span>
+                        <span className="text-amber-300 font-medium">{overlapByHealthBlockId[b.id]}h</span>
+                      </li>
+                    ))}
+
+                  {state.makeupEvents.map(m => (
+                    <li key={m.id} className="flex items-center justify-between bg-velvet/80 border border-moonborder/60 rounded-lg px-2.5 py-1.5">
+                      <span className="text-violet-200">
+                        {m.date} • {m.reason}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-amber-300 font-medium">{m.hours}h</span>
+                        <button
+                          onClick={() => deleteMakeupEvent(m.id)}
+                          className="text-violet-400 hover:text-rose-300"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </section>
+
+          {/* Tasks (Today / All / Priority by Due Date & Urgency) + Goals, Learning & Notes */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Left 2 Columns: Tasks & Goals */}
+            <div className="lg:col-span-2 space-y-6">
+              <div className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-display text-base text-amber-200">
+                    {state.viewMode === 'priority'
+                      ? 'Priority View (Due Date & Urgency)'
+                      : state.viewMode === 'today'
+                      ? "Today's Tasks"
+                      : 'Tasks'}
+                  </h2>
+                  <span className="text-xs text-violet-300/75">
+                    {displayedTasks.filter(t => !t.done).length} remaining
+                  </span>
+                </div>
+
+                <form onSubmit={addTask} className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs sm:text-sm">
+                  <input
+                    type="text"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    placeholder="Task title..."
+                    className="sm:col-span-2 bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100 placeholder-violet-400/50"
+                  />
+                  <select
+                    value={taskArea}
+                    onChange={(e) => setTaskArea(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2 py-2 text-amber-100"
+                  >
+                    {state.areas.map(a => (
+                      <option key={a.id} value={a.id}>{a.label}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={taskUrgency}
+                    onChange={(e) => setTaskUrgency(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2 py-2 text-amber-100"
+                  >
+                    <option value="high">High Urgency</option>
+                    <option value="medium">Medium Urgency</option>
+                    <option value="low">Low Urgency</option>
+                  </select>
+                  <div className="flex gap-1.5">
                     <input
-                      type="text"
-                      value={hobbyTitle}
-                      onChange={(e) => setHobbyTitle(e.target.value)}
-                      placeholder="Book or game title..."
-                      className="flex-1 bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100 placeholder-slate-500"
+                      type="date"
+                      value={taskDue}
+                      onChange={(e) => setTaskDue(e.target.value)}
+                      className="flex-1 bg-voidbg border border-moonborder rounded-xl px-2 py-2 text-amber-100 text-xs"
                     />
-                  </div>
-                  <div className="flex gap-2">
-                    <select
-                      value={hobbyDuration}
-                      onChange={(e) => setHobbyDuration(e.target.value)}
-                      className="bg-slatebg border border-softborder rounded-xl px-2.5 py-1.5 text-slate-200"
-                    >
-                      <option value="15m">15m</option>
-                      <option value="30m">30m</option>
-                      <option value="45m">45m</option>
-                      <option value="2h+">2h+</option>
-                    </select>
-                    <select
-                      value={hobbyEnergy}
-                      onChange={(e) => setHobbyEnergy(e.target.value)}
-                      className="bg-slatebg border border-softborder rounded-xl px-2.5 py-1.5 text-slate-200"
-                    >
-                      <option value="low">Low Energy</option>
-                      <option value="high">High Energy</option>
-                    </select>
                     <button
                       type="submit"
-                      className="ml-auto bg-slate-700 hover:bg-slate-600 text-slate-100 px-3 py-1.5 rounded-xl font-medium"
+                      className="bg-amber-400/20 hover:bg-amber-400/30 border border-celestialgold/60 text-amber-200 px-3 py-2 rounded-xl font-medium"
                     >
-                      Save
+                      +
                     </button>
                   </div>
                 </form>
 
-                <ul className="space-y-1.5 max-h-40 overflow-y-auto text-xs">
-                  {state.hobbies.map(h => (
-                    <li key={h.id} className="flex items-center justify-between bg-slatebg/70 border border-softborder/60 rounded-lg px-2.5 py-1.5">
-                      <span className="text-slate-200 truncate">
-                        <strong>[{h.kind}]</strong> {h.title}
-                      </span>
-                      <span className="text-slate-400 shrink-0 ml-2">{h.duration}</span>
+                <ul className="space-y-2">
+                  {displayedTasks.map(task => (
+                    <li
+                      key={task.id}
+                      className="flex flex-wrap items-center justify-between gap-2 bg-voidbg/85 border border-moonborder/80 rounded-xl px-3.5 py-2 text-sm"
+                    >
+                      <label className="flex items-center gap-3 cursor-pointer flex-1">
+                        <input
+                          type="checkbox"
+                          checked={task.done}
+                          onChange={() => toggleTask(task.id)}
+                          className="w-4 h-4 rounded accent-amber-400"
+                        />
+                        <span className={task.done ? 'line-through text-violet-400/50' : 'text-amber-100'}>
+                          {task.title}
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className={`px-2 py-0.5 rounded-full border ${areaChipClass(task.area)}`}>
+                          {areaMap[task.area] || task.area}
+                        </span>
+                        <span className="text-violet-300/80">Due {task.dueDate}</span>
+                        <span className="text-celestialgold uppercase font-medium">{task.urgency}</span>
+                      </div>
                     </li>
                   ))}
                 </ul>
               </div>
 
-              {/* Scratchpad */}
-              <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-2">
-                <h2 className="font-semibold text-slate-100 text-sm">Brain Dump Scratchpad</h2>
-                <textarea
-                  rows="6"
-                  value={state.scratchpad}
-                  onChange={(e) => setState(prev => ({ ...prev, scratchpad: e.target.value }))}
-                  placeholder="Jot down notes, doctor questions, or things to sort later..."
-                  className="w-full bg-slatebg border border-softborder rounded-xl p-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500"
-                />
+              {/* Short & Long Term Goals / Projects */}
+              <div className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
+                <h2 className="font-display text-base text-amber-200">Short & Long-Term Goals / Projects</h2>
+                <form onSubmit={addGoal} className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs sm:text-sm">
+                  <select
+                    value={goalHorizon}
+                    onChange={(e) => setGoalHorizon(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-2 text-amber-100"
+                  >
+                    <option value="short">Short-Term</option>
+                    <option value="long">Long-Term</option>
+                  </select>
+                  <select
+                    value={goalArea}
+                    onChange={(e) => setGoalArea(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-2 text-amber-100"
+                  >
+                    {state.areas.map(a => (
+                      <option key={a.id} value={a.id}>{a.label}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={goalTitle}
+                    onChange={(e) => setGoalTitle(e.target.value)}
+                    placeholder="Goal or project..."
+                    className="bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100 placeholder-violet-400/50"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-violet-800/60 hover:bg-violet-700/70 border border-violet-400/40 text-amber-100 rounded-xl px-3 py-2 font-medium"
+                  >
+                    + Add Goal
+                  </button>
+                </form>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                  {[
+                    { key: 'short', label: 'Short-Term Goals & Projects' },
+                    { key: 'long', label: 'Long-Term Goals & Projects' },
+                  ].map(col => (
+                    <div key={col.key} className="bg-voidbg/80 border border-moonborder/80 rounded-xl p-3 space-y-2">
+                      <h3 className="text-xs font-semibold text-celestialgold">{col.label}</h3>
+                      <ul className="space-y-1.5 text-xs">
+                        {state.goals.filter(g => g.horizon === col.key).map(g => (
+                          <li key={g.id} className="flex items-center justify-between bg-velvet/80 border border-moonborder/50 rounded-lg px-2.5 py-1.5">
+                            <span className="text-amber-100">{g.title}</span>
+                            <span className={`px-2 py-0.5 rounded-full border text-[11px] ${areaChipClass(g.area)}`}>
+                              {areaMap[g.area] || g.area}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Right Column: Notes Area & Learning Log (Coursera / Reading / Chess) */}
+            <div className="space-y-6">
+              {/* Dedicated Notes Area */}
+              <div className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
+                <h2 className="font-display text-base text-amber-200">Notes</h2>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {state.notes.map(n => (
+                    <button
+                      key={n.id}
+                      onClick={() => setActiveNoteId(n.id)}
+                      className={`px-2.5 py-1 rounded-lg text-xs border transition ${
+                        activeNote?.id === n.id
+                          ? 'bg-celestialgold/20 border-celestialgold/50 text-amber-200'
+                          : 'bg-voidbg border-moonborder text-violet-300/80'
+                      }`}
+                    >
+                      {n.title}
+                    </button>
+                  ))}
+                </div>
+
+                {activeNote && (
+                  <textarea
+                    rows="7"
+                    value={activeNote.body}
+                    onChange={(e) => updateActiveNoteBody(e.target.value)}
+                    placeholder={`Write notes for "${activeNote.title}"...`}
+                    className="w-full bg-voidbg border border-moonborder rounded-xl p-3 text-sm text-amber-100 placeholder-violet-400/50 focus:outline-none focus:border-celestialgold"
+                  />
+                )}
+
+                <form onSubmit={createNotePage} className="flex gap-2 text-xs">
+                  <input
+                    type="text"
+                    value={newNoteTitle}
+                    onChange={(e) => setNewNoteTitle(e.target.value)}
+                    placeholder="New note page title..."
+                    className="flex-1 bg-voidbg border border-moonborder rounded-xl px-2.5 py-1.5 text-amber-100 placeholder-violet-400/50"
+                  />
+                  <select
+                    value={newNoteArea}
+                    onChange={(e) => setNewNoteArea(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2 py-1.5 text-amber-100"
+                  >
+                    {state.areas.map(a => (
+                      <option key={a.id} value={a.id}>{a.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="submit"
+                    className="bg-velvetlift hover:bg-violet-900/60 border border-moonborder text-celestialgold px-2.5 py-1.5 rounded-xl"
+                  >
+                    + Note
+                  </button>
+                </form>
+              </div>
+
+              {/* Optional Learning & Productivity Log (Coursera, Reading, Chess) */}
+              <div className="bg-velvet/95 border border-moonborder rounded-2xl p-4 space-y-3">
+                <h2 className="font-display text-base text-amber-200">Learning & Productivity</h2>
+                <form onSubmit={addLearningLog} className="flex flex-wrap gap-2 text-xs">
+                  <select
+                    value={learnCat}
+                    onChange={(e) => setLearnCat(e.target.value)}
+                    className="bg-voidbg border border-moonborder rounded-xl px-2.5 py-1.5 text-amber-100"
+                  >
+                    <option value="Coursera">Coursera</option>
+                    <option value="Reading">Reading</option>
+                    <option value="Chess">Chess</option>
+                  </select>
+                  <input
+                    type="text"
+                    value={learnTitle}
+                    onChange={(e) => setLearnTitle(e.target.value)}
+                    placeholder="Topic, book, or session..."
+                    className="flex-1 min-w-[130px] bg-voidbg border border-moonborder rounded-xl px-2.5 py-1.5 text-amber-100 placeholder-violet-400/50"
+                  />
+                  <input
+                    type="number"
+                    min="5"
+                    step="5"
+                    value={learnMins}
+                    onChange={(e) => setLearnMins(e.target.value)}
+                    className="w-16 bg-voidbg border border-moonborder rounded-xl px-2 py-1.5 text-amber-100"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-velvetlift hover:bg-violet-900/60 border border-moonborder text-amber-200 px-3 py-1.5 rounded-xl"
+                  >
+                    Log
+                  </button>
+                </form>
+
+                <ul className="space-y-1.5 max-h-36 overflow-y-auto text-xs">
+                  {state.learningLogs.map(l => (
+                    <li key={l.id} className="flex items-center justify-between bg-voidbg/80 border border-moonborder/60 rounded-lg px-2.5 py-1.5">
+                      <span className="text-amber-100 truncate">
+                        <strong className="text-celestialgold">[{l.category}]</strong> {l.title}
+                      </span>
+                      <span className="text-violet-300/80 ml-2 shrink-0">{l.minutes}m</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           </div>
 
-          {/* Edit Calendar Block Modal */}
+          {/* Edit Block Modal */}
           {editingBlock && (
-            <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-              <form onSubmit={saveEditedBlock} className="w-full max-w-md bg-cardbg border border-softborder rounded-2xl p-5 space-y-4 text-sm">
+            <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+              <form onSubmit={saveEditedBlock} className="w-full max-w-md bg-velvet border border-moonborder rounded-2xl p-5 space-y-4 text-sm">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-semibold text-base text-slate-100">Edit Calendar Block</h3>
-                  <button type="button" onClick={() => setEditingBlock(null)} className="text-slate-400 hover:text-white">✕</button>
+                  <h3 className="font-display text-base text-amber-200">Edit Calendar Block</h3>
+                  <button type="button" onClick={() => setEditingBlock(null)} className="text-violet-300 hover:text-white">✕</button>
                 </div>
 
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1">Title</label>
+                  <label className="block text-xs text-violet-300/80 mb-1">Area</label>
+                  <select
+                    value={editingBlock.area}
+                    onChange={(e) => setEditingBlock({ ...editingBlock, area: e.target.value })}
+                    className="w-full bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100"
+                  >
+                    {state.areas.map(a => (
+                      <option key={a.id} value={a.id}>{a.label}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-violet-300/80 mb-1">Title</label>
                   <input
                     type="text"
                     value={editingBlock.title}
                     onChange={(e) => setEditingBlock({ ...editingBlock, title: e.target.value })}
-                    className="w-full bg-slatebg border border-softborder rounded-xl px-3 py-2 text-slate-100"
+                    className="w-full bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100"
                   />
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 text-xs">
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Date</label>
+                    <label className="block text-violet-300/80 mb-1">Date</label>
                     <input
                       type="date"
                       value={editingBlock.date}
                       onChange={(e) => setEditingBlock({ ...editingBlock, date: e.target.value })}
-                      className="w-full bg-slatebg border border-softborder rounded-xl px-2 py-1.5 text-slate-100 text-xs"
+                      className="w-full bg-voidbg border border-moonborder rounded-xl px-2 py-1.5 text-amber-100"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Start</label>
+                    <label className="block text-violet-300/80 mb-1">Start</label>
                     <input
                       type="time"
-                      value={editingBlock.startTime || ''}
+                      value={editingBlock.startTime}
                       onChange={(e) => setEditingBlock({ ...editingBlock, startTime: e.target.value })}
-                      className="w-full bg-slatebg border border-softborder rounded-xl px-2 py-1.5 text-slate-100 text-xs"
+                      className="w-full bg-voidbg border border-moonborder rounded-xl px-2 py-1.5 text-amber-100"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">End</label>
+                    <label className="block text-violet-300/80 mb-1">End</label>
                     <input
                       type="time"
-                      value={editingBlock.endTime || ''}
+                      value={editingBlock.endTime}
                       onChange={(e) => setEditingBlock({ ...editingBlock, endTime: e.target.value })}
-                      className="w-full bg-slatebg border border-softborder rounded-xl px-2 py-1.5 text-slate-100 text-xs"
+                      className="w-full bg-voidbg border border-moonborder rounded-xl px-2 py-1.5 text-amber-100"
                     />
                   </div>
                 </div>
 
-                {editingBlock.area === 'medical' && (
-                  <div className="grid grid-cols-2 gap-2 bg-slatebg/70 p-3 rounded-xl border border-softborder">
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Format</label>
-                      <select
-                        value={editingBlock.mode || 'In-Person'}
-                        onChange={(e) => setEditingBlock({ ...editingBlock, mode: e.target.value })}
-                        className="w-full bg-cardbg border border-softborder rounded-lg px-2 py-1.5 text-xs"
-                      >
-                        <option value="In-Person">In-Person</option>
-                        <option value="Telehealth">Telehealth</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs text-slate-400 mb-1">Buffer (mins)</label>
-                      <input
-                        type="number"
-                        value={editingBlock.bufferMins ?? 0}
-                        onChange={(e) => setEditingBlock({ ...editingBlock, bufferMins: Number(e.target.value) || 0 })}
-                        className="w-full bg-cardbg border border-softborder rounded-lg px-2 py-1.5 text-xs"
-                      />
-                    </div>
-                  </div>
-                )}
-
                 <div className="flex items-center justify-between pt-2">
                   <button
                     type="button"
-                    onClick={() => deleteBlock(editingBlock.id)}
-                    className="text-rose-400 hover:text-rose-300 text-xs font-medium px-2 py-1"
+                    onClick={() => removeBlock(editingBlock.id)}
+                    className="text-rose-300 hover:text-rose-200 text-xs"
                   >
-                    Delete Block
+                    Delete
                   </button>
                   <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => setEditingBlock(null)}
-                      className="bg-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium"
+                      className="bg-voidbg border border-moonborder px-3.5 py-2 rounded-xl text-xs text-violet-200"
                     >
                       Cancel
                     </button>
                     <button
                       type="submit"
-                      className="bg-teal-600 hover:bg-teal-500 text-white px-4 py-2 rounded-xl text-xs font-medium"
+                      className="bg-amber-400/25 border border-celestialgold/60 text-amber-100 px-4 py-2 rounded-xl text-xs font-medium"
                     >
-                      Save Changes
+                      Save
                     </button>
                   </div>
                 </div>
@@ -1068,94 +1461,157 @@
             </div>
           )}
 
-          {/* Out-of-Sight Floating Symptom Trigger */}
+          {/* Tucked-Away Symptom Vault Trigger */}
           <button
-            onClick={() => setSymptomOpen(true)}
-            className="fixed bottom-5 right-5 z-40 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-4 py-2.5 rounded-full text-sm shadow-xl transition"
+            onClick={() => setVaultOpen(true)}
+            className="fixed bottom-5 right-5 z-40 bg-velvet border border-moonborder hover:border-celestialgold/60 text-amber-200/90 px-4 py-2.5 rounded-full text-xs sm:text-sm shadow-2xl transition"
           >
-            + Log Symptom ({state.symptoms.length})
+            ☾ Symptom Vault ({state.symptoms.length})
           </button>
 
-          {/* Slide-Over Symptom Drawer */}
-          {symptomOpen && (
-            <div className="fixed inset-0 z-50 bg-black/60 flex justify-end">
-              <div className="w-full max-w-md bg-cardbg border-l border-softborder h-full p-6 flex flex-col justify-between">
-                <form onSubmit={saveSymptom} className="space-y-5">
+          {/* Tucked-Away Symptom Drawer (Log + Trends) */}
+          {vaultOpen && (
+            <div className="fixed inset-0 z-50 bg-black/70 flex justify-end">
+              <div className="w-full max-w-md bg-velvet border-l border-moonborder h-full p-6 flex flex-col justify-between overflow-y-auto space-y-6">
+                <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="font-semibold text-lg text-slate-100">Quick Symptom Log</h3>
-                      <p className="text-xs text-slate-400">Closes on save so it stays out of your main view.</p>
-                    </div>
-                    <button type="button" onClick={() => setSymptomOpen(false)} className="text-slate-400 hover:text-white text-lg">✕</button>
+                    <h3 className="font-display text-lg text-amber-200">Symptom Vault</h3>
+                    <button onClick={() => setVaultOpen(false)} className="text-violet-300 hover:text-white text-lg">✕</button>
                   </div>
 
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-2">Symptom</label>
-                    <div className="flex flex-wrap gap-2">
-                      {['Brain Fog', 'Fatigue', 'Sensory Overload', 'OCD Loop', 'Pain', 'Anxiety'].map(type => (
-                        <button
-                          type="button"
-                          key={type}
-                          onClick={() => setSymptomType(type)}
-                          className={`px-3 py-1.5 rounded-xl text-xs font-medium border ${
-                            symptomType === type
-                              ? 'bg-teal-600/30 border-teal-500 text-teal-200'
-                              : 'bg-slatebg border-softborder text-slate-300'
-                          }`}
-                        >
-                          {type}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex gap-2 bg-voidbg p-1 rounded-xl border border-moonborder text-xs">
+                    <button
+                      onClick={() => setVaultTab('log')}
+                      className={`flex-1 py-1.5 rounded-lg font-medium ${
+                        vaultTab === 'log' ? 'bg-violet-800/60 text-amber-100' : 'text-violet-300/75'
+                      }`}
+                    >
+                      Log Entry
+                    </button>
+                    <button
+                      onClick={() => setVaultTab('trends')}
+                      className={`flex-1 py-1.5 rounded-lg font-medium ${
+                        vaultTab === 'trends' ? 'bg-violet-800/60 text-amber-100' : 'text-violet-300/75'
+                      }`}
+                    >
+                      Trends & History
+                    </button>
                   </div>
 
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-2">Severity: {symptomSeverity} / 5</label>
-                    <div className="grid grid-cols-5 gap-2">
-                      {[1, 2, 3, 4, 5].map(n => (
-                        <button
-                          type="button"
-                          key={n}
-                          onClick={() => setSymptomSeverity(n)}
-                          className={`py-2 rounded-xl text-sm font-medium border ${
-                            symptomSeverity === n
-                              ? 'bg-teal-600/40 border-teal-400 text-white'
-                              : 'bg-slatebg border-softborder text-slate-400'
-                          }`}
-                        >
-                          {n}
-                        </button>
-                      ))}
+                  {vaultTab === 'log' ? (
+                    <form onSubmit={saveSymptomEntry} className="space-y-4 text-sm">
+                      <div>
+                        <label className="block text-xs text-violet-300/80 mb-1">Symptom Name</label>
+                        <input
+                          type="text"
+                          value={symptomInput}
+                          onChange={(e) => setSymptomInput(e.target.value)}
+                          placeholder="Type a symptom to add or log..."
+                          className="w-full bg-voidbg border border-moonborder rounded-xl px-3 py-2 text-amber-100 placeholder-violet-400/50"
+                        />
+
+                        {knownSymptomNames.length > 0 && (
+                          <div className="mt-2.5">
+                            <span className="block text-[11px] text-violet-300/70 mb-1.5">Previously logged:</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {knownSymptomNames.map(name => (
+                                <button
+                                  type="button"
+                                  key={name}
+                                  onClick={() => setSymptomInput(name)}
+                                  className={`px-2.5 py-1 rounded-lg text-xs border ${
+                                    symptomInput === name
+                                      ? 'bg-amber-400/20 border-celestialgold text-amber-100'
+                                      : 'bg-voidbg border-moonborder text-violet-200'
+                                  }`}
+                                >
+                                  {name}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <label className="block text-xs text-violet-300/80 mb-2">Severity: {symptomSeverity} / 5</label>
+                        <div className="grid grid-cols-5 gap-2">
+                          {[1, 2, 3, 4, 5].map(n => (
+                            <button
+                              type="button"
+                              key={n}
+                              onClick={() => setSymptomSeverity(n)}
+                              className={`py-2 rounded-xl text-sm font-medium border ${
+                                symptomSeverity === n
+                                  ? 'bg-amber-400/25 border-celestialgold text-amber-100'
+                                  : 'bg-voidbg border-moonborder text-violet-300/75'
+                              }`}
+                            >
+                              {n}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs text-violet-300/80 mb-1">Notes</label>
+                        <textarea
+                          rows="3"
+                          value={symptomNote}
+                          onChange={(e) => setSymptomNote(e.target.value)}
+                          placeholder="Optional context..."
+                          className="w-full bg-voidbg border border-moonborder rounded-xl p-3 text-sm text-amber-100 placeholder-violet-400/50"
+                        />
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full bg-amber-400/25 hover:bg-amber-400/35 border border-celestialgold/60 text-amber-100 font-medium py-2.5 rounded-xl text-sm"
+                      >
+                        Save & Close Vault
+                      </button>
+                    </form>
+                  ) : (
+                    <div className="space-y-4 text-xs">
+                      <div>
+                        <h4 className="font-semibold text-amber-200 mb-2">Trends by Symptom</h4>
+                        {symptomTrends.length === 0 ? (
+                          <p className="text-violet-300/70">No entries logged yet.</p>
+                        ) : (
+                          <div className="space-y-2">
+                            {symptomTrends.map(t => (
+                              <div key={t.name} className="bg-voidbg border border-moonborder rounded-xl p-3 flex items-center justify-between">
+                                <div>
+                                  <div className="font-semibold text-amber-100">{t.name}</div>
+                                  <div className="text-violet-300/75">Last logged: {t.lastDate}</div>
+                                </div>
+                                <div className="text-right">
+                                  <div className="text-celestialgold font-semibold">Avg {t.avgSev}/5</div>
+                                  <div className="text-violet-300/75">{t.count}x logged</div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div>
+                        <h4 className="font-semibold text-amber-200 mb-2">Recent Log History</h4>
+                        <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                          {state.symptoms.map(s => (
+                            <div key={s.id} className="bg-voidbg/80 border border-moonborder/60 rounded-lg px-2.5 py-2 flex justify-between gap-2">
+                              <div>
+                                <span className="text-amber-100 font-medium">{s.name}</span>
+                                <span className="text-violet-300/75 ml-1.5">({s.severity}/5)</span>
+                                <div className="text-violet-300/70">{s.date} • {s.time}</div>
+                                {s.note && <div className="text-amber-100/80 mt-0.5">{s.note}</div>}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs text-slate-400 mb-1">Optional Note</label>
-                    <textarea
-                      rows="3"
-                      value={symptomNote}
-                      onChange={(e) => setSymptomNote(e.target.value)}
-                      placeholder="Context, trigger, or anything to note..."
-                      className="w-full bg-slatebg border border-softborder rounded-xl p-3 text-sm text-slate-100 placeholder-slate-500"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    className="w-full bg-teal-600 hover:bg-teal-500 text-white font-medium py-2.5 rounded-xl text-sm"
-                  >
-                    Save & Hide
-                  </button>
-                </form>
-
-                <div className="border-t border-softborder pt-4 max-h-36 overflow-y-auto space-y-1.5 text-xs">
-                  <p className="text-slate-400 font-medium">Logged Entries ({state.symptoms.length})</p>
-                  {state.symptoms.slice(0, 8).map(s => (
-                    <div key={s.id} className="flex justify-between bg-slatebg/70 px-2.5 py-1.5 rounded-lg text-slate-300">
-                      <span>{s.date} {s.time} • <strong>{s.type}</strong> ({s.severity}/5)</span>
-                      {s.note && <span className="text-slate-400 truncate max-w-[130px]">{s.note}</span>}
-                    </div>
-                  ))}
+                  )}
                 </div>
               </div>
             </div>
