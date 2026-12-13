@@ -1,13 +1,637 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vite + JS</title>
-  </head>
-  <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
-  </body>
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Personal Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slatebg: '#0f172a',
+            cardbg: '#1e293b',
+            softborder: '#334155',
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="bg-slatebg text-slate-100 min-h-screen antialiased selection:bg-teal-500/30 selection:text-teal-200">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    const STORAGE_KEY = 'neuro_command_center_v1';
+
+    const DEFAULT_STATE = {
+      activeTab: 'today', // 'today' | 'week' | 'priority'
+      energy: 'Steady',
+      scratchpad: '',
+      nextPayday: '2026-12-18',
+      paydayLabel: 'Biweekly Paycheck',
+      targetHours: 20,
+      loggedHours: 16.5,
+      missedApptHours: 2.0,
+      appointments: [
+        { id: 1, title: 'PCP Follow-up', mode: 'In-Person', date: '2026-12-13', time: '10:00 AM', missedHrs: 1.5, bufferMins: 45 },
+        { id: 2, title: 'Therapy Check-in', mode: 'Telehealth', date: '2026-12-15', time: '2:00 PM', missedHrs: 0.5, bufferMins: 10 },
+      ],
+      tasks: [
+        { id: 1, title: 'Evaluate RAG prompt edge cases', bucket: 'high_focus', day: 'today', done: false },
+        { id: 2, title: 'Update weekly intern progress bullet points', bucket: 'low_battery', day: 'today', done: false },
+        { id: 3, title: 'Review dataset labeling guidelines', bucket: 'high_focus', day: 'week', done: false },
+        { id: 4, title: 'Refill Rx & log receipt', bucket: 'low_battery', day: 'week', done: false },
+      ],
+      symptoms: [],
+    };
+
+    function App() {
+      const [state, setState] = useState(() => {
+        try {
+          const saved = localStorage.getItem(STORAGE_KEY);
+          return saved ? { ...DEFAULT_STATE, ...JSON.parse(saved) } : DEFAULT_STATE;
+        } catch {
+          return DEFAULT_STATE;
+        }
+      });
+
+      const [symptomDrawerOpen, setSymptomDrawerOpen] = useState(false);
+      const [symptomType, setSymptomType] = useState('Brain Fog');
+      const [symptomSeverity, setSymptomSeverity] = useState(3);
+      const [symptomNote, setSymptomNote] = useState('');
+      const [savedToast, setSavedToast] = useState('');
+
+      const [newTaskTitle, setNewTaskTitle] = useState('');
+      const [newTaskBucket, setNewTaskBucket] = useState('high_focus');
+      const [newTaskDay, setNewTaskDay] = useState('today');
+
+      const [apptTitle, setApptTitle] = useState('');
+      const [apptMode, setApptMode] = useState('In-Person');
+      const [apptDate, setApptDate] = useState('2026-12-14');
+      const [apptMissedHrs, setApptMissedHrs] = useState('1.0');
+
+      useEffect(() => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {
+          console.error('Storage error', e);
+        }
+      }, [state]);
+
+      const triggerToast = (msg) => {
+        setSavedToast(msg);
+        setTimeout(() => setSavedToast(''), 2200);
+      };
+
+      const netWorkBalance = Number((state.loggedHours - (state.targetHours + state.missedApptHours)).toFixed(2));
+
+      const daysUntilPayday = (() => {
+        if (!state.nextPayday) return null;
+        const today = new Date('2026-12-13T00:00:00');
+        const pay = new Date(state.nextPayday + 'T00:00:00');
+        const diff = Math.ceil((pay - today) / (1000 * 60 * 60 * 24));
+        return diff;
+      })();
+
+      const addTask = (e) => {
+        e.preventDefault();
+        if (!newTaskTitle.trim()) return;
+        setState(prev => ({
+          ...prev,
+          tasks: [
+            {
+              id: Date.now(),
+              title: newTaskTitle.trim(),
+              bucket: newTaskBucket,
+              day: newTaskDay,
+              done: false,
+            },
+            ...prev.tasks,
+          ],
+        }));
+        setNewTaskTitle('');
+        triggerToast('Task added');
+      };
+
+      const toggleTask = (id) => {
+        setState(prev => ({
+          ...prev,
+          tasks: prev.tasks.map(t => (t.id === id ? { ...t, done: !t.done } : t)),
+        }));
+      };
+
+      const deleteTask = (id) => {
+        setState(prev => ({
+          ...prev,
+          tasks: prev.tasks.filter(t => t.id !== id),
+        }));
+      };
+
+      const addAppointment = (e) => {
+        e.preventDefault();
+        if (!apptTitle.trim()) return;
+        const hrs = parseFloat(apptMissedHrs) || 0;
+        setState(prev => ({
+          ...prev,
+          missedApptHours: Number((prev.missedApptHours + hrs).toFixed(2)),
+          appointments: [
+            {
+              id: Date.now(),
+              title: apptTitle.trim(),
+              mode: apptMode,
+              date: apptDate,
+              time: '',
+              missedHrs: hrs,
+              bufferMins: apptMode === 'In-Person' ? 45 : 10,
+            },
+            ...prev.appointments,
+          ],
+        }));
+        setApptTitle('');
+        setApptMissedHrs('1.0');
+        triggerToast('Appointment & missed hours logged');
+      };
+
+      const logSymptom = (e) => {
+        e.preventDefault();
+        setState(prev => ({
+          ...prev,
+          symptoms: [
+            {
+              id: Date.now(),
+              time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+              date: '2026-12-13',
+              type: symptomType,
+              severity: symptomSeverity,
+              note: symptomNote.trim(),
+            },
+            ...prev.symptoms,
+          ],
+        }));
+        setSymptomNote('');
+        setSymptomSeverity(3);
+        setSymptomDrawerOpen(false);
+        triggerToast('Symptom tucked away safely');
+      };
+
+      const visibleTasks = state.tasks.filter(t => {
+        if (state.activeTab === 'today') return t.day === 'today';
+        return true;
+      });
+
+      return (
+        <div className="max-w-6xl mx-auto p-4 md:p-6 pb-24 space-y-6">
+          {/* Toast notification */}
+          {savedToast && (
+            <div className="fixed top-4 right-4 z-50 bg-teal-950/90 border border-teal-500/40 text-teal-200 px-4 py-2 rounded-lg text-sm shadow-lg">
+              {savedToast}
+            </div>
+          )}
+
+          {/* Top Status Strip */}
+          <header className="bg-cardbg border border-softborder rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-slate-400">Sun, Dec 13, 2026 • Low-Glare Workspace</p>
+              <h1 className="text-xl font-semibold text-slate-100 mt-0.5">Personal Command Center</h1>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-sm">
+              {/* Energy Check-In */}
+              <div className="bg-slatebg/80 border border-softborder rounded-xl px-3 py-1.5 flex items-center gap-2">
+                <span className="text-slate-400 text-xs">Battery:</span>
+                <select
+                  value={state.energy}
+                  onChange={(e) => setState(prev => ({ ...prev, energy: e.target.value }))}
+                  className="bg-transparent text-slate-100 font-medium focus:outline-none cursor-pointer"
+                >
+                  <option className="bg-slatebg" value="Low / Foggy">Low / Foggy</option>
+                  <option className="bg-slatebg" value="Steady">Steady</option>
+                  <option className="bg-slatebg" value="High Focus">High Focus</option>
+                  <option className="bg-slatebg" value="Overstimulated">Overstimulated</option>
+                </select>
+              </div>
+
+              {/* Work & Make-Up Balance */}
+              <div className="bg-slatebg/80 border border-softborder rounded-xl px-3 py-1.5">
+                <span className="text-slate-400 text-xs mr-1.5">Hours Balance:</span>
+                <span className={`font-semibold ${netWorkBalance >= 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                  {netWorkBalance > 0 ? `+${netWorkBalance}h` : `${netWorkBalance}h`}
+                </span>
+                <span className="text-slate-500 text-xs ml-1.5">
+                  ({state.loggedHours}h / {state.targetHours + state.missedApptHours}h incl. {state.missedApptHours}h appt)
+                </span>
+              </div>
+
+              {/* Payday Pill */}
+              <div className="bg-slatebg/80 border border-softborder rounded-xl px-3 py-1.5">
+                <span className="text-slate-400 text-xs mr-1.5">{state.paydayLabel}:</span>
+                <span className="font-medium text-teal-300">
+                  {daysUntilPayday === 0 ? 'Today' : daysUntilPayday === 1 ? 'Tomorrow' : `in ${daysUntilPayday}d`}
+                </span>
+              </div>
+            </div>
+          </header>
+
+          {/* View Switcher */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex bg-cardbg border border-softborder p-1 rounded-xl">
+              {[
+                { id: 'today', label: 'Today Only' },
+                { id: 'week', label: 'This Week' },
+                { id: 'priority', label: 'Priority Buckets' },
+              ].map(tab => (
+                <button
+                  key={tab.id}
+                  onClick={() => setState(prev => ({ ...prev, activeTab: tab.id }))}
+                  className={`px-4 py-1.5 rounded-lg text-sm font-medium transition ${
+                    state.activeTab === tab.id
+                      ? 'bg-teal-600/30 text-teal-200 border border-teal-500/40'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <span className="text-xs text-slate-400">
+              Auto-saved locally in browser • Symptoms hidden from main view ({state.symptoms.length} logged)
+            </span>
+          </div>
+
+          {/* Main Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Left 2 Columns: Tasks + Hours + Appointments */}
+            <div className="lg:col-span-2 space-y-6">
+              {/* Add Task Form */}
+              <form onSubmit={addTask} className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={newTaskTitle}
+                    onChange={(e) => setNewTaskTitle(e.target.value)}
+                    placeholder="Add an internship or life task..."
+                    className="flex-1 bg-slatebg border border-softborder rounded-xl px-3.5 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500"
+                  />
+                  <select
+                    value={newTaskBucket}
+                    onChange={(e) => setNewTaskBucket(e.target.value)}
+                    className="bg-slatebg border border-softborder rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none"
+                  >
+                    <option value="high_focus">High Focus</option>
+                    <option value="low_battery">Low Battery</option>
+                  </select>
+                  <select
+                    value={newTaskDay}
+                    onChange={(e) => setNewTaskDay(e.target.value)}
+                    className="bg-slatebg border border-softborder rounded-xl px-3 py-2 text-sm text-slate-200 focus:outline-none"
+                  >
+                    <option value="today">Today</option>
+                    <option value="week">This Week</option>
+                  </select>
+                  <button
+                    type="submit"
+                    className="bg-teal-600 hover:bg-teal-500 text-white font-medium px-4 py-2 rounded-xl text-sm transition"
+                  >
+                    Add
+                  </button>
+                </div>
+              </form>
+
+              {/* Task List or Priority Buckets */}
+              {state.activeTab === 'priority' ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {[
+                    { key: 'high_focus', title: 'High Focus (Deep / Code / Models)', badge: 'text-indigo-300 bg-indigo-950/60 border-indigo-500/30' },
+                    { key: 'low_battery', title: 'Low Battery (Admin / Docs / Light)', badge: 'text-emerald-300 bg-emerald-950/60 border-emerald-500/30' },
+                  ].map(col => (
+                    <div key={col.key} className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <h2 className="font-semibold text-sm text-slate-200">{col.title}</h2>
+                        <span className={`text-xs px-2 py-0.5 rounded-full border ${col.badge}`}>
+                          {state.tasks.filter(t => t.bucket === col.key && !t.done).length}
+                        </span>
+                      </div>
+                      <ul className="space-y-2">
+                        {state.tasks.filter(t => t.bucket === col.key).map(task => (
+                          <li key={task.id} className="flex items-center justify-between gap-2 bg-slatebg/70 border border-softborder/70 rounded-xl px-3 py-2 text-sm">
+                            <label className="flex items-center gap-2.5 cursor-pointer flex-1">
+                              <input
+                                type="checkbox"
+                                checked={task.done}
+                                onChange={() => toggleTask(task.id)}
+                                className="rounded accent-teal-500"
+                              />
+                              <span className={task.done ? 'line-through text-slate-500' : 'text-slate-200'}>
+                                {task.title}
+                              </span>
+                            </label>
+                            <button onClick={() => deleteTask(task.id)} className="text-slate-500 hover:text-rose-400 text-xs px-1">
+                              ✕
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-semibold text-slate-100">
+                      {state.activeTab === 'today' ? "Today's Tasks" : 'All Scheduled Tasks'}
+                    </h2>
+                    <span className="text-xs text-slate-400">
+                      {visibleTasks.filter(t => !t.done).length} remaining
+                    </span>
+                  </div>
+                  {visibleTasks.length === 0 ? (
+                    <p className="text-sm text-slate-400 py-4 text-center">
+                      No tasks in this view right now. Enjoy the quiet or add one above.
+                    </p>
+                  ) : (
+                    <ul className="space-y-2">
+                      {visibleTasks.map(task => (
+                        <li key={task.id} className="flex items-center justify-between gap-3 bg-slatebg/70 border border-softborder/70 rounded-xl px-3.5 py-2.5 text-sm">
+                          <label className="flex items-center gap-3 cursor-pointer flex-1">
+                            <input
+                              type="checkbox"
+                              checked={task.done}
+                              onChange={() => toggleTask(task.id)}
+                              className="w-4 h-4 rounded accent-teal-500"
+                            />
+                            <span className={task.done ? 'line-through text-slate-500' : 'text-slate-100'}>
+                              {task.title}
+                            </span>
+                          </label>
+                          <span className={`text-xs px-2.5 py-0.5 rounded-full ${
+                            task.bucket === 'high_focus'
+                              ? 'bg-indigo-950 text-indigo-300 border border-indigo-500/30'
+                              : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
+                          }`}>
+                            {task.bucket === 'high_focus' ? 'High Focus' : 'Low Battery'}
+                          </span>
+                          <button onClick={() => deleteTask(task.id)} className="text-slate-500 hover:text-rose-400 text-xs px-1">
+                            ✕
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {/* Work Hours & Doctor Appointments Ledger */}
+              <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-4">
+                <h2 className="font-semibold text-slate-100">Work Hours & Doctor Make-Up Ledger</h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
+                  <div className="bg-slatebg/80 border border-softborder rounded-xl p-3">
+                    <label className="block text-xs text-slate-400 mb-1">Hours Worked</label>
+                    <input
+                      type="number"
+                      step="0.25"
+                      value={state.loggedHours}
+                      onChange={(e) => setState(prev => ({ ...prev, loggedHours: parseFloat(e.target.value) || 0 }))}
+                      className="w-full bg-cardbg border border-softborder rounded-lg px-2.5 py-1.5 text-slate-100"
+                    />
+                  </div>
+                  <div className="bg-slatebg/80 border border-softborder rounded-xl p-3">
+                    <label className="block text-xs text-slate-400 mb-1">Base Target Hours</label>
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={state.targetHours}
+                      onChange={(e) => setState(prev => ({ ...prev, targetHours: parseFloat(e.target.value) || 0 }))}
+                      className="w-full bg-cardbg border border-softborder rounded-lg px-2.5 py-1.5 text-slate-100"
+                    />
+                  </div>
+                  <div className="bg-slatebg/80 border border-softborder rounded-xl p-3">
+                    <label className="block text-xs text-slate-400 mb-1">Missed for Appts (hrs)</label>
+                    <input
+                      type="number"
+                      step="0.25"
+                      value={state.missedApptHours}
+                      onChange={(e) => setState(prev => ({ ...prev, missedApptHours: parseFloat(e.target.value) || 0 }))}
+                      className="w-full bg-cardbg border border-softborder rounded-lg px-2.5 py-1.5 text-amber-300"
+                    />
+                  </div>
+                </div>
+
+                {/* Add Appointment */}
+                <form onSubmit={addAppointment} className="grid grid-cols-1 sm:grid-cols-5 gap-2 pt-1">
+                  <input
+                    type="text"
+                    value={apptTitle}
+                    onChange={(e) => setApptTitle(e.target.value)}
+                    placeholder="Doctor / clinic visit..."
+                    className="sm:col-span-2 bg-slatebg border border-softborder rounded-xl px-3 py-2 text-sm text-slate-100 placeholder-slate-500"
+                  />
+                  <select
+                    value={apptMode}
+                    onChange={(e) => setApptMode(e.target.value)}
+                    className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-sm text-slate-200"
+                  >
+                    <option value="In-Person">In-Person</option>
+                    <option value="Telehealth">Telehealth</option>
+                  </select>
+                  <input
+                    type="number"
+                    step="0.25"
+                    value={apptMissedHrs}
+                    onChange={(e) => setApptMissedHrs(e.target.value)}
+                    placeholder="Missed hrs"
+                    className="bg-slatebg border border-softborder rounded-xl px-2.5 py-2 text-sm text-slate-100"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-slate-700 hover:bg-slate-600 text-slate-100 font-medium rounded-xl px-3 py-2 text-sm transition"
+                  >
+                    + Appt
+                  </button>
+                </form>
+
+                {/* Appointments List */}
+                <ul className="space-y-2">
+                  {state.appointments.map(appt => (
+                    <li key={appt.id} className="flex flex-wrap items-center justify-between gap-2 bg-slatebg/70 border border-softborder/70 rounded-xl px-3.5 py-2 text-sm">
+                      <div>
+                        <span className="font-medium text-slate-100">{appt.title}</span>
+                        <span className="text-xs text-slate-400 ml-2">({appt.date})</span>
+                      </div>
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className={`px-2 py-0.5 rounded-full ${
+                          appt.mode === 'In-Person'
+                            ? 'bg-amber-950 text-amber-300 border border-amber-500/30'
+                            : 'bg-sky-950 text-sky-300 border border-sky-500/30'
+                        }`}>
+                          {appt.mode} • {appt.bufferMins}m buffer
+                        </span>
+                        <span className="text-slate-300 font-medium">-{appt.missedHrs}h missed</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Right Column: Brain Dump Scratchpad & Payday Config */}
+            <div className="space-y-6">
+              <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-semibold text-slate-100">Brain Dump Scratchpad</h2>
+                  <span className="text-xs text-slate-400">Instant notes</span>
+                </div>
+                <textarea
+                  rows="10"
+                  value={state.scratchpad}
+                  onChange={(e) => setState(prev => ({ ...prev, scratchpad: e.target.value }))}
+                  placeholder="Dump random thoughts, follow-up questions for your doctor, or half-formed ideas here so they don't loop in your head..."
+                  className="w-full bg-slatebg border border-softborder rounded-xl p-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-teal-500 resize-y"
+                />
+              </div>
+
+              <div className="bg-cardbg border border-softborder rounded-2xl p-4 space-y-3">
+                <h2 className="font-semibold text-slate-100 text-sm">Payday Tracker</h2>
+                <div className="space-y-2 text-sm">
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Label</label>
+                    <input
+                      type="text"
+                      value={state.paydayLabel}
+                      onChange={(e) => setState(prev => ({ ...prev, paydayLabel: e.target.value }))}
+                      className="w-full bg-slatebg border border-softborder rounded-xl px-3 py-1.5 text-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Next Pay Date</label>
+                    <input
+                      type="date"
+                      value={state.nextPayday}
+                      onChange={(e) => setState(prev => ({ ...prev, nextPayday: e.target.value }))}
+                      className="w-full bg-slatebg border border-softborder rounded-xl px-3 py-1.5 text-slate-100"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Out-of-Sight Floating Symptom Trigger */}
+          <button
+            onClick={() => setSymptomDrawerOpen(true)}
+            className="fixed bottom-5 right-5 z-40 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-4 py-2.5 rounded-full text-sm shadow-xl transition"
+            title="Log a symptom privately without keeping it on screen"
+          >
+            + Log Symptom
+          </button>
+
+          {/* Slide-Over Symptom Logger (Closes immediately on save) */}
+          {symptomDrawerOpen && (
+            <div className="fixed inset-0 z-50 bg-black/60 flex justify-end">
+              <div className="w-full max-w-md bg-cardbg border-l border-softborder h-full p-6 flex flex-col justify-between">
+                <form onSubmit={logSymptom} className="space-y-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-semibold text-lg text-slate-100">Quick Symptom Log</h3>
+                      <p className="text-xs text-slate-400">Tucked away after saving so it stays out of your work view.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSymptomDrawerOpen(false)}
+                      className="text-slate-400 hover:text-slate-200 text-lg px-2"
+                    >
+                      ✕
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-2">Type</label>
+                    <div className="flex flex-wrap gap-2">
+                      {['Brain Fog', 'Fatigue', 'Sensory Overload', 'OCD Loop', 'Pain', 'Anxiety'].map(type => (
+                        <button
+                          type="button"
+                          key={type}
+                          onClick={() => setSymptomType(type)}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
+                            symptomType === type
+                              ? 'bg-teal-600/30 border-teal-500 text-teal-200'
+                              : 'bg-slatebg border-softborder text-slate-300'
+                          }`}
+                        >
+                          {type}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-2">
+                      Severity: <span className="text-slate-100 font-semibold">{symptomSeverity} / 5</span>
+                    </label>
+                    <div className="grid grid-cols-5 gap-2">
+                      {[1, 2, 3, 4, 5].map(num => (
+                        <button
+                          type="button"
+                          key={num}
+                          onClick={() => setSymptomSeverity(num)}
+                          className={`py-2 rounded-xl text-sm font-medium border ${
+                            symptomSeverity === num
+                              ? 'bg-teal-600/40 border-teal-400 text-white'
+                              : 'bg-slatebg border-softborder text-slate-400'
+                          }`}
+                        >
+                          {num}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs text-slate-400 mb-1">Optional Note / Context</label>
+                    <textarea
+                      rows="3"
+                      value={symptomNote}
+                      onChange={(e) => setSymptomNote(e.target.value)}
+                      placeholder="Trigger, environment, or anything to bring up with your doctor..."
+                      className="w-full bg-slatebg border border-softborder rounded-xl p-3 text-sm text-slate-100 placeholder-slate-500"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    className="w-full bg-teal-600 hover:bg-teal-500 text-white font-medium py-2.5 rounded-xl text-sm transition"
+                  >
+                    Save & Hide
+                  </button>
+                </form>
+
+                {/* Recent logs tucked inside the drawer only */}
+                <div className="border-t border-softborder pt-4 max-h-40 overflow-y-auto space-y-1.5">
+                  <p className="text-xs text-slate-400 font-medium">Recent Logs ({state.symptoms.length})</p>
+                  {state.symptoms.slice(0, 6).map(s => (
+                    <div key={s.id} className="text-xs text-slate-300 flex justify-between bg-slatebg/60 px-2.5 py-1.5 rounded-lg">
+                      <span>{s.time} • <strong>{s.type}</strong> ({s.severity}/5)</span>
+                      {s.note && <span className="text-slate-400 truncate max-w-[140px]">{s.note}</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
 </html>
